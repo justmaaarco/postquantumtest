@@ -22,7 +22,7 @@ import (
 const toolName = "postquantumtestio"
 
 // toolVersion can be overridden at build time via -ldflags "-X main.toolVersion=v0.2.0".
-var toolVersion = "0.2.0"
+var toolVersion = "0.3.0-dev"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -33,6 +33,8 @@ func main() {
 	switch os.Args[1] {
 	case "scan":
 		os.Exit(runScan(os.Args[2:]))
+	case "verify":
+		os.Exit(runVerify(os.Args[2:], os.Stdout, os.Stderr))
 	case "diff":
 		os.Exit(runDiff(os.Args[2:]))
 	case "version", "--version", "-v":
@@ -57,25 +59,26 @@ Website: https://postquantumtest.io
 Usage:
   postquantumtestio scan [flags] [target ...]
   postquantumtestio diff [flags] <baseline.json> <current.json>
+  postquantumtestio verify [--format text|json] [--records FILE] BASELINE NEXT [FOLLOWUP ...]
   postquantumtestio version
 
 Examples:
-  # Quick scan of one or more hosts
-  postquantumtestio scan cloudflare.com google.com example.com
+  # Review synthetic evidence offline
+  postquantumtestio verify research/fixtures/baseline.json research/fixtures/next.json
 
-  # Scan an asset list and export CycloneDX CBOM + print-to-PDF HTML report
-  postquantumtestio scan -L -f benchmarks/us/us-states.txt --client "State Infrastructure Baseline" \
-    --author "Marco Di Rosa" --cbom-out us-states.cbom.json --html-out us-states.html --json-out us-states.json
+  # Compare existing files locally
+  postquantumtestio diff --format json baseline.json current.json
 
-  # Pipe targets from stdin and output CycloneDX 1.6 CBOM to stdout
-  cat domains.txt | postquantumtestio scan -f - --format cbom > inventory.cbom.json
+Only scan infrastructure you own or are authorized in writing to assess.
+Redirect discovery makes HTTPS requests and may contact additional hosts.
+Run "postquantumtestio verify --help" for the offline verification protocol.
 
 Scan Flags:
   -f, --file <path>         Read targets from file (one per line; use "-" for stdin)
   -c, --concurrency <n>     Concurrent workers (default 20)
   -t, --timeout <duration>  Per-probe TCP/TLS timeout (default 8s)
   -p, --port <port>         Default port when omitted (default 443)
-  -L, --follow-redirects    Follow same-domain HTTPS redirects (e.g. apex -> www) before probing
+  -L, --follow-redirects    Request redirects via HTTP(S). Authorize all destinations first
   --format <fmt>            Primary output: table, json, cbom, markdown, html (default table)
   -o, --output <path>       Write primary output to file instead of stdout
   --json-out <path>         Also write full JSON report to path
@@ -93,9 +96,9 @@ Diff Flags:
   --format <fmt>            Primary output: table, json, markdown, html (default table)
   -o, --output <path>       Write primary output to file instead of stdout
   --json-out <path>         Also write diff JSON to path
-  --md-out <path>           Also write Markdown remediation report to path
-  --html-out <path>         Also write print-to-PDF HTML remediation report to path
-  --evidence-dir <dir>      Write full tamper-evident bundle + SHA256SUMS.txt
+  --md-out <path>           Also write Markdown comparison report to path
+  --html-out <path>         Also write print-to-PDF HTML comparison report to path
+  --evidence-dir <dir>      Write snapshots, comparisons and SHA256SUMS.txt
   --client <name>           Override organization name
   --author <name>           Override author or operator name
   --title <text>            Custom diff report title
@@ -136,8 +139,8 @@ func runScan(args []string) int {
 	fs.DurationVar(&timeout, "timeout", 8*time.Second, "Per-probe TCP/TLS timeout")
 	fs.StringVar(&defaultPort, "p", "443", "Default TLS port")
 	fs.StringVar(&defaultPort, "port", "443", "Default TLS port")
-	fs.BoolVar(&followRedirects, "L", false, "Follow same-domain HTTPS redirects before probing")
-	fs.BoolVar(&followRedirects, "follow-redirects", false, "Follow same-domain HTTPS redirects before probing")
+	fs.BoolVar(&followRedirects, "L", false, "Request redirects via HTTP(S). Authorize all destinations first")
+	fs.BoolVar(&followRedirects, "follow-redirects", false, "Request redirects via HTTP(S). Authorize all destinations first")
 	fs.StringVar(&format, "format", "table", "Primary output format: table, json, cbom, markdown, html")
 	fs.StringVar(&outputPath, "o", "", "Primary output file path")
 	fs.StringVar(&outputPath, "output", "", "Primary output file path")
@@ -341,8 +344,8 @@ func runDiff(args []string) int {
 	fs.StringVar(&outputPath, "o", "", "Primary output file path")
 	fs.StringVar(&outputPath, "output", "", "Primary output file path")
 	fs.StringVar(&jsonOut, "json-out", "", "Also write diff JSON to file")
-	fs.StringVar(&mdOut, "md-out", "", "Also write Markdown remediation report to file")
-	fs.StringVar(&htmlOut, "html-out", "", "Also write print-to-PDF HTML remediation report to file")
+	fs.StringVar(&mdOut, "md-out", "", "Also write Markdown comparison report to file")
+	fs.StringVar(&htmlOut, "html-out", "", "Also write print-to-PDF HTML comparison report to file")
 	fs.StringVar(&evidenceDir, "evidence-dir", "", "Write full evidence bundle with SHA256SUMS.txt to directory")
 	fs.StringVar(&clientName, "client", "", "Organization name")
 	fs.StringVar(&authorName, "author", "", "Author or operator name")

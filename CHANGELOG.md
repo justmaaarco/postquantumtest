@@ -4,9 +4,22 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- New offline `verify` command for reviewing changes across consecutive reports. JSON schema 0.1.0 separates persistence, supplied attribution and whether to request human review. See the [research protocol](research/PROTOCOL.md).
+
+### Research safeguards
+
+- Replace the scheduled third-party benchmark with manual or pull-request checks of the archive and local fixtures. Describe the Go client, optional HTTP redirect requests and limits of interpreting handshake failures.
+
 ### Changed
 
 - The CLI repository and Go module moved to `github.com/justmaaarco/postquantumtest`. The executable remains `postquantumtestio`. See [installation](README.md#installation) for the new Git remote and Go install command.
+
+### Fixed
+
+- `diff` now marks matched endpoints as `unknown` when either observation is unreachable, missing a status or unrecognized, when a mixed offer failed or service identity is ambiguous, or when the snapshots differ in schema, vantage, methodology, scanner, Go version or ordered PQC groups. These pairs cannot count as upgrades, regressions, fixes or unchanged results.
+- Diff JSON 1.1.0 adds `summary.unknown` and `comparison_note`. Aggregate score and percentage deltas are `null` unless the same nonempty endpoint set is comparable. Human-readable reports describe observed improvements. The legacy JSON label `remediated` conveys no causal attribution.
 
 ## [0.2.0] - 2026-12-10
 

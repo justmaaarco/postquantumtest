@@ -47,7 +47,7 @@ func WriteMarkdown(w io.Writer, rep *scanner.ScanReport) error {
 	fmt.Fprintf(w, "| **PQC Supported Only When Forced** | %d |\n", s.PQCForced)
 	fmt.Fprintf(w, "| **Classical Only (HNDL Exposed)** | %d |\n", s.ClassicalOnly)
 	fmt.Fprintf(w, "| **Legacy TLS (<= TLS 1.2)** | %d |\n", s.LegacyTLS)
-	fmt.Fprintf(w, "| **Hybrid `ClientHello` Intolerant** | %d (%d timeout/blackhole, %d TCP RST/EOF, %d clean TLS alert) |\n",
+	fmt.Fprintf(w, "| **Mixed offer failed, fallback succeeded** | %d (%d timeout, %d TCP RST/EOF, %d clean TLS alert) |\n",
 		s.HybridIntolerant, s.MiddleboxTimeouts, s.MiddleboxResets, s.CleanTLSAlerts)
 	fmt.Fprintf(w, "| **Certificate Issues** | %d expired, %d expiring <=30d, %d invalid chain |\n\n",
 		s.ExpiredCerts, s.ExpiringSoonCerts, s.InvalidCertChains)
@@ -101,7 +101,7 @@ func WriteMarkdown(w io.Writer, rep *scanner.ScanReport) error {
 	}
 
 	fmt.Fprintf(w, "## Recommended 30 / 60 / 90-Day Roadmap\n\n")
-	fmt.Fprintf(w, "1. **Immediate (0-30 days):** Resolve any expired or invalid certificates, disable TLS 1.0/1.1, and remediate any endpoints exhibiting ~1.2 KB hybrid `ClientHello` middlebox blackholing/resets.\n")
+	fmt.Fprintf(w, "1. **Immediate (0-30 days):** Resolve any expired or invalid certificates, disable TLS 1.0/1.1, and investigate observed handshake failures before assigning a cause.\n")
 	fmt.Fprintf(w, "2. **Short-term (30-60 days):** Upgrade TLS 1.2-only endpoints to TLS 1.3 and enable hybrid Post-Quantum key exchange (`X25519MLKEM768`) on public ingress, CDNs, and API gateways to mitigate Harvest-Now-Decrypt-Later (HNDL) risk.\n")
 	fmt.Fprintf(w, "3. **Ongoing (60-90+ days):** Maintain a living CycloneDX Cryptographic Bill of Materials (CBOM) aligned with NIST IR 8547, NIST SP 800-52r2, CNSA 2.0, and RFC 10024, and monitor endpoints for regressions.\n")
 

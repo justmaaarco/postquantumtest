@@ -1,31 +1,31 @@
-# Post-Quantum TLS Pilot — Written Scope & Authorization Template
+# Scope for an offline migration review
 
-**Organization:** [Legal Organization Name]  
-**Authorized Contact:** [Name, Title, Email]  
-**Pilot Window:** [YYYY-MM-DD] to [YYYY-MM-DD]  
-**Measurement Vantage:** [e.g., `us-east` / local operator run]  
+This blank form covers a review of existing authorized records. It does not authorize network activity, account access, system changes or publication.
 
-## 1. Authorized In-Scope Endpoints
+| Item | Agreed scope |
+|---|---|
+| Organization, authorized contact and reviewer | [Names or approved codes, roles and relevant affiliations] |
+| Review window | [Start, end and time zone] |
+| Service and change | [Pseudonymous IDs, intended decision and scope] |
+| Source records | [Approved evidence before, after and at follow-up] |
+| Software and study design | [Version or commit, protocol, comparison rule and decision date] |
+| Outcome custodian | [Who retains the independent record and when it may be revealed] |
+| Handling | [Permitted fields, recipients, retention, deletion and stop contact] |
 
-| Hostname / Endpoint | Port | Environment / Role (e.g., Public Portal, API, VPN) | Same-Domain Redirects (`-L`)? |
-|---|---|---|---|
-| `example.org` | `443` | Primary web portal | Yes / No |
-| `api.example.org` | `443` | Customer / partner API | No |
+The operator keeps raw records locally. Use pseudonyms and limit data to the minimum needed for comparison. Identify any development examples before evaluation. Keep actual outcomes separate until the tool decision is recorded.
 
-## 2. Non-Invasive Assessment Bounds
+## Optional sharing
 
-- Probes are strictly limited to establishing TCP connections and executing up to three standard TLS handshakes per endpoint (`browser-like`, `strict-PQ`, and `classical-fallback`) plus reading public X.509 certificate chains.
-- **No** HTTP application payloads, authentication attempts, vulnerability fuzzing, brute force, or port scanning outside the listed ports will be performed.
-- No configuration changes will be made by the assessor; all remediation decisions remain solely with the organization's engineering/security team.
+Unchecked uses remain outside scope. If no box is selected, all results stay with the operator.
 
-## 3. Deliverables & Confidentiality
+- [ ] Share an agreed redacted account privately with the research team.
+- [ ] Include an approved anonymous aggregate in public results after checking for re-identification risk.
+- [ ] Publish a named account under a separately attached written approval.
 
-- Deliverables: Baseline JSON, CycloneDX 1.6 CBOM, executive HTML/Markdown report, and (upon operator request after changes) a before/after `postquantumtestio diff` SHA-256 evidence bundle.
-- **Data handling preference (select one):**
-  - [ ] **Confidential** (no public attribution; findings shared only with Authorized Contact)
-  - [ ] **Anonymized aggregate OK** (may include anonymized sector statistics without naming the organization)
-  - [ ] **Named pilot participant** (organization name may be cited upon written confirmation)
+**Specific exclusions and conditions**
+[State restrictions, approvals and any expiry date.]
 
-**Authorized by:** ___________________________  
-**Title:** ___________________________  
-**Date:** ___________________________
+**Operator and researcher confirmation**
+[Names, roles, dates and signatures or dated written agreement.]
+
+Keep completed forms private. See the [review form](REMEDIATION-CONFIRMATION-TEMPLATE.md).

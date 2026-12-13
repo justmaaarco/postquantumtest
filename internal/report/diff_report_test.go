@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,7 +107,8 @@ func TestWriteDiffFormatsAndEscaping(t *testing.T) {
 	if err := WriteDiffTable(&tbl, dr, false); err != nil {
 		t.Fatalf("WriteDiffTable: %v", err)
 	}
-	if !strings.Contains(tbl.String(), "remediated") || !strings.Contains(tbl.String(), "X25519MLKEM768") {
+	if !strings.Contains(tbl.String(), "improved") || !strings.Contains(tbl.String(), "X25519MLKEM768") ||
+		!strings.Contains(tbl.String(), "+100.0 pp") || !strings.Contains(tbl.String(), "+20 points") {
 		t.Errorf("unexpected table output:\n%s", tbl.String())
 	}
 
@@ -127,6 +129,43 @@ func TestWriteDiffFormatsAndEscaping(t *testing.T) {
 	}
 	if !strings.Contains(html.String(), dr.BaselineSHA256) {
 		t.Errorf("HTML output missing baseline SHA-256")
+	}
+}
+
+func TestUnknownDiffFormats(t *testing.T) {
+	baseline := &scanner.ScanReport{Results: []scanner.EndpointResult{{Address: "a:443", Status: scanner.StatusUnreachable, Grade: "N/A"}}}
+	current := &scanner.ScanReport{Results: []scanner.EndpointResult{{Address: "a:443", Status: scanner.StatusPQCReady, PQCReady: true, Grade: "A"}}}
+	baseline.Summary = scanner.ComputeSummary(baseline.Results)
+	current.Summary = scanner.ComputeSummary(current.Results)
+	dr := diff.Compare(baseline, current, diff.Options{})
+	var raw bytes.Buffer
+	if err := WriteDiffJSON(&raw, dr); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"schema_version": "1.1.0"`, `"change": "unknown"`, `"unknown": 1`, `"pqc_pct_delta": null`, `"score_delta": null`} {
+		if !strings.Contains(raw.String(), want) {
+			t.Errorf("missing %q in diff JSON", want)
+		}
+	}
+	for name, write := range map[string]func(io.Writer, *diff.DiffReport) error{
+		"table":    func(w io.Writer, d *diff.DiffReport) error { return WriteDiffTable(w, d, false) },
+		"markdown": WriteDiffMarkdown,
+		"html":     WriteDiffHTML,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := write(&buf, dr); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"1 unknown", "Unknown outcome", "unreachable", "n/a", "observations only"} {
+				if !strings.Contains(buf.String(), want) {
+					t.Errorf("missing %q in %s", want, name)
+				}
+			}
+			if strings.Contains(buf.String(), "+100.0 pp") || strings.Contains(buf.String(), "remediated") {
+				t.Errorf("misleading comparison in %s", name)
+			}
+		})
 	}
 }
 

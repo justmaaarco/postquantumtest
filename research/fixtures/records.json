@@ -1,0 +1,14 @@
+[
+  {
+    "address": "case01.test:443",
+    "actor": "operator",
+    "reference": "SIM-01",
+    "changed_at": "2000-01-02T00:00:00Z"
+  },
+  {
+    "address": "case06.test:443",
+    "actor": "provider",
+    "reference": "SIM-06",
+    "changed_at": "2000-01-02T00:00:00Z"
+  }
+]

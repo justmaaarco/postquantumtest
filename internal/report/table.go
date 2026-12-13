@@ -70,7 +70,7 @@ func WriteTable(w io.Writer, rep *scanner.ScanReport, useColor bool) error {
 	fmt.Fprintf(w, "  Reachable:          %d / %d (Unreachable: %d)\n", s.Reachable, s.TotalTargets, s.Unreachable)
 	fmt.Fprintf(w, "  PQC Ready (ML-KEM): %d / %d (%.1f%%)  |  PQC When Forced: %d\n", s.PQCReady, s.Reachable, s.PQCReadinessPct, s.PQCForced)
 	fmt.Fprintf(w, "  Classical Only:     %d  |  Legacy TLS: %d\n", s.ClassicalOnly, s.LegacyTLS)
-	fmt.Fprintf(w, "  Hybrid ClientHello: %d intolerant (%d timeout/blackhole, %d TCP RST/EOF, %d clean TLS alert)\n",
+	fmt.Fprintf(w, "  Fallback succeeded after timeout/reset: %d (%d timeout, %d TCP RST/EOF, %d clean TLS alert)\n",
 		s.HybridIntolerant, s.MiddleboxTimeouts, s.MiddleboxResets, s.CleanTLSAlerts)
 	fmt.Fprintf(w, "  Certificates:       %d expired, %d expiring <=30d, %d invalid chain\n",
 		s.ExpiredCerts, s.ExpiringSoonCerts, s.InvalidCertChains)

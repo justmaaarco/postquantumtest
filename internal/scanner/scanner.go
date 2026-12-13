@@ -146,18 +146,10 @@ func (s *Scanner) ScanAll(ctx context.Context, targets []string, onProgress func
 	return results
 }
 
-// ScanOne runs the preference-aware three-step TLS cascade against a single endpoint:
-//  1. Probe 1 (Browser-like) offers standardized hybrid ML-KEM curves followed by
-//     classical curves (TLS 1.2+) to check what modern browsers negotiate by default.
-//  2. If Probe 1 negotiates TLS 1.3 with a classical group, Probe 2 offers strictly
-//     post-quantum hybrid curves (TLS 1.3) to separate "supported but not preferred"
-//     (pqc_forced) from "not supported" (classical_only).
-//  3. If Probe 1 fails after TCP succeeded, Probe 3 falls back to a small classical-only
-//     ClientHello (TLS 1.0+) to classify ~1.2 KB hybrid ClientHello middlebox intolerance
-//     (middlebox_timeout / middlebox_reset) and measure legacy TLS 1.0–1.2 servers.
-//
-// All probes use InsecureSkipVerify with manual X.509 chain verification afterwards
-// so expired or invalid certificates never hide ConnectionState().CurveID.
+// ScanOne records what a mixed Go TLS offer negotiates. A classical TLS 1.3
+// result can trigger a hybrid-only offer. After failure a separate classical
+// offer can be tried. Neither difference identifies a cause or models all clients.
+// The chain is checked manually to retain observations of invalid certificates.
 func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult {
 	now := s.opts.Now().UTC()
 	res := EndpointResult{
@@ -182,8 +174,7 @@ func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult 
 	res.Port = port
 	res.Address = addr
 
-	// Step 1: Establish TCP first so network/DNS failures are never confused with
-	// TLS middlebox blackholing.
+	// Step 1: Record TCP and DNS failures separately from TLS failures.
 	tcpConn, tcpMS, err := s.dialTCP(ctx, addr)
 	if err != nil {
 		res.PQCProbe = ProbeDetail{
@@ -198,7 +189,7 @@ func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult 
 	}
 	res.TCPConnectMS = tcpMS
 
-	// Step 2: Probe 1 — Browser-like handshake (hybrid ML-KEM preferred, classical fallback)
+	// Step 2: Probe 1 — Mixed Go offer
 	browserCfg := &tls.Config{
 		ServerName:         host,
 		MinVersion:         tls.VersionTLS12,
@@ -214,7 +205,7 @@ func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult 
 		applyConnectionState(&res, browserState, host, s.opts.RootCAs, now)
 
 		if IsPQCCurve(browserState.CurveID) {
-			// Case 1a: Negotiated hybrid ML-KEM by default (browser-ready).
+			// Case 1a: Negotiated hybrid ML-KEM with this mixed Go offer.
 			res.PQCReady = true
 			res.PQCPreferred = true
 			res.PQCProbe = browserDetail
@@ -295,9 +286,8 @@ func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult 
 
 	if classicalDetail.Succeeded {
 		applyConnectionState(&res, classicalState, host, s.opts.RootCAs, now)
-		// Confirmed ~1.2 KB hybrid ClientHello intolerance: larger PQC ClientHello
-		// timed out (blackholed) or received TCP RST/EOF, while smaller classical
-		// ClientHello succeeded cleanly.
+		// Legacy label for a failed mixed handshake followed by classical success.
+		// These observations cannot identify a middlebox or isolate a size effect.
 		if browserDetail.FailureKind == FailureMiddleboxTimeout || browserDetail.FailureKind == FailureMiddleboxReset {
 			res.HybridClientHelloIntolerant = true
 		}
@@ -527,7 +517,7 @@ func PQCCurves() []tls.CurveID {
 	}
 }
 
-// BrowserCurves returns the browser-like key exchange preference order:
+// BrowserCurves returns the mixed set of groups configured for Go:
 // standardized hybrid ML-KEM curves first, followed by classical curves.
 func BrowserCurves() []tls.CurveID {
 	return append(PQCCurves(),
@@ -539,7 +529,7 @@ func BrowserCurves() []tls.CurveID {
 }
 
 // OfferedPQCGroupNames returns the canonical names of the hybrid ML-KEM curves
-// offered in the browser-like and strict PQC probes.
+// configured for the mixed and strict PQC offers.
 func OfferedPQCGroupNames() []string {
 	curves := PQCCurves()
 	names := make([]string, len(curves))

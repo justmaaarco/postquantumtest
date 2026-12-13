@@ -1,17 +1,22 @@
-name: US Critical-Sector Benchmark
+name: Offline benchmark integrity
 
 on:
   workflow_dispatch:
-  schedule:
-    # Run monthly on the 1st at 14:00 UTC from U.S.-hosted ubuntu-latest runners.
-    - cron: "0 14 1 * *"
+  pull_request:
+    paths:
+      - 'benchmarks/us/snapshots/**'
+      - 'research/**'
+      - 'cmd/postquantumtestio/**'
+      - 'internal/**'
+      - 'go.mod'
+      - '.github/workflows/us-benchmark.yml'
 
 permissions:
   contents: read
 
 jobs:
-  benchmark:
-    name: US Critical Sectors (github-us)
+  verify:
+    name: Verify archived checksums and synthetic decisions
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,40 +29,14 @@ jobs:
           check-latest: true
           cache: false
 
-      - name: Build CLI
-        run: go build -o postquantumtestio ./cmd/postquantumtestio
+      - name: Check the December 2026 archive
+        working-directory: benchmarks/us/snapshots/2026-12-10
+        run: sha256sum --check --strict SHA256SUMS.txt
 
-      - name: Run US sector benchmarks
+      - name: Exercise the offline comparison and verifier
+        env:
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
         run: |
-          mkdir -p out
-          for sector in us-states us-federal us-banks us-healthcare; do
-            echo "=== Running $sector ==="
-            ./postquantumtestio scan -L -f "benchmarks/us/${sector}.txt" \
-              --vantage github-us \
-              --quiet \
-              --json-out "out/${sector}.json" \
-              --cbom-out "out/${sector}.cbom.json" \
-              --md-out "out/${sector}.md" \
-              --html-out "out/${sector}.html" > "out/${sector}.txt"
-          done
-          (cd out && sha256sum *.json *.md *.html *.txt > SHA256SUMS.txt)
-
-      - name: Write run summary
-        run: |
-          {
-            echo "# US Critical-Sector PQC Benchmark ($(date -u +%Y-%m-%d))"
-            echo ""
-            for sector in us-states us-federal us-banks us-healthcare; do
-              echo "## ${sector}"
-              echo '```text'
-              cat "out/${sector}.txt"
-              echo '```'
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload benchmark artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: us-pqc-benchmark-${{ github.run_id }}
-          path: out/
-          retention-days: 90
+          go test -count=1 ./internal/diff ./internal/report ./internal/verify ./cmd/postquantumtestio
+          go run ./cmd/postquantumtestio verify --format json research/fixtures/baseline.json research/fixtures/next.json research/fixtures/day7.json research/fixtures/day30.json

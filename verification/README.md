@@ -1,39 +1,15 @@
-# Independent Verification & Replication Guide
+# Reproducing and checking results
 
-This directory provides a self-contained harness to independently verify `postquantumtestio` results against an unrelated TLS implementation (**OpenSSL 3.5+**).
+Start with the [archived checksum check](../benchmarks/us/README.md#verify-the-files-offline) or the [offline research guide](../research/README.md). These checks require no contact with listed services. A checksum match verifies the bytes against the manifest. Independent replication requires a separate party to perform the work and report its results.
 
-## 1. Run `postquantumtestio` on the sample target list
+## Scope of the OpenSSL helpers
 
-From the repository root:
+**The shell and PowerShell scripts initiate live connections.** Do not pass an archived report, the historical sample list or untrusted input to them. Use only records for lab systems you own or whose operators have explicitly authorized the connections in writing. Review every destination, including any resolved landing host, under the [security policy](../SECURITY.md#responsible-scanning).
 
-```bash
-postquantumtestio scan -f verification/sample-targets.txt --vantage local-verify --json-out verification-run.json
-```
+The helpers compare a narrow OpenSSL 3.5+ result for `X25519MLKEM768` against the CLI’s mixed-offer `pqc_ready` flag, which can include other hybrid groups. Their client settings, parsing and fallback behavior differ from the Go client. `AGREE` and `DISAGREE` describe that binary comparison. Neither confirms a browser result, the full [classification](../METHODOLOGY.md) or the cause of a failed handshake. Report skipped and unresolved cases separately.
 
-(Or build from source first with `go build -o postquantumtestio ./cmd/postquantumtestio`.)
+## Report a replication or discrepancy
 
-## 2. Cross-check against OpenSSL 3.5+
+Record the software versions, input digests, observation dates, authorized scope, client profiles, location labels and comparison rule. State who performed the work, whether they helped develop the method, what matched and what remained unexplained. Separate offline analysis of the same files from a genuinely new measurement.
 
-### macOS / Linux (`openssl` 3.5+ and `jq` required)
-
-```bash
-chmod +x verification/crosscheck-openssl.sh
-./verification/crosscheck-openssl.sh verification-run.json
-```
-
-### Windows (PowerShell + `openssl` 3.5+)
-
-```powershell
-.\verification\crosscheck-openssl.ps1 -ReportPath .\verification-run.json
-```
-
-The cross-check invokes `openssl s_client -tls1_3 -groups X25519MLKEM768:X25519` for each reachable endpoint and compares whether OpenSSL and `postquantumtestio` agree on browser-default hybrid `X25519MLKEM768` negotiation (`AGREE` vs. `DISAGREE`).
-
-## 3. Report Discrepancies
-
-If you observe a reproducible mismatch between `postquantumtestio` and OpenSSL 3.5+ (or another independent TLS stack such as BoringSSL or Go `crypto/tls`), please open a GitHub Issue including:
-- Your `postquantumtestio version` and OS/vantage location
-- The target domain and `verification-run.json` entry
-- The raw `openssl s_client` handshake output (with `-tlsextdebug` if applicable)
-
-Note: Some targets behind geo-distributed CDNs (or `pqc_forced` endpoints) may behave differently depending on vantage POP or whether only `X25519MLKEM768` is offered (`-groups X25519MLKEM768` without `:X25519`).
+Share only a redacted summary or minimal synthetic case approved for publication. Keep raw reports, hostnames, certificate details and internal tickets private. Follow [private reporting instructions](../SECURITY.md#reporting-a-vulnerability) for possible security issues.

@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -16,16 +17,18 @@ import (
 )
 
 // SchemaVersion identifies the diff JSON output format version.
-const SchemaVersion = "1.0.0"
+const SchemaVersion = "1.1.0"
 
 // ChangeKind classifies how an endpoint changed between baseline and current scans.
 type ChangeKind string
 
 const (
+	// Keep the original wire label for observed improvement. A diff cannot establish its cause.
 	ChangeRemediated ChangeKind = "remediated"
 	ChangeRegressed  ChangeKind = "regressed"
 	ChangeChanged    ChangeKind = "changed"
 	ChangeUnchanged  ChangeKind = "unchanged"
+	ChangeUnknown    ChangeKind = "unknown"
 	ChangeAdded      ChangeKind = "added"
 	ChangeRemoved    ChangeKind = "removed"
 )
@@ -62,28 +65,29 @@ type EndpointDiff struct {
 
 // DiffSummary aggregates counts and deltas across two scan snapshots.
 type DiffSummary struct {
-	TotalEndpoints      int     `json:"total_endpoints"`
-	Matched             int     `json:"matched"`
-	Remediated          int     `json:"remediated"`
-	Regressed           int     `json:"regressed"`
-	Changed             int     `json:"changed"`
-	Unchanged           int     `json:"unchanged"`
-	Added               int     `json:"added"`
-	Removed             int     `json:"removed"`
-	PQCUpgrades         int     `json:"pqc_upgrades"`
-	PQCRegressions      int     `json:"pqc_regressions"`
-	IntoleranceResolved int     `json:"intolerance_resolved"`
-	BaselinePQCReady    int     `json:"baseline_pqc_ready"`
-	CurrentPQCReady     int     `json:"current_pqc_ready"`
-	BaselinePQCPct      float64 `json:"baseline_pqc_pct"`
-	CurrentPQCPct       float64 `json:"current_pqc_pct"`
-	PQCPctDelta         float64 `json:"pqc_pct_delta"`
-	BaselineScore       int     `json:"baseline_score"`
-	CurrentScore        int     `json:"current_score"`
-	ScoreDelta          int     `json:"score_delta"`
+	TotalEndpoints      int      `json:"total_endpoints"`
+	Matched             int      `json:"matched"`
+	Remediated          int      `json:"remediated"`
+	Regressed           int      `json:"regressed"`
+	Changed             int      `json:"changed"`
+	Unchanged           int      `json:"unchanged"`
+	Unknown             int      `json:"unknown"`
+	Added               int      `json:"added"`
+	Removed             int      `json:"removed"`
+	PQCUpgrades         int      `json:"pqc_upgrades"`
+	PQCRegressions      int      `json:"pqc_regressions"`
+	IntoleranceResolved int      `json:"intolerance_resolved"`
+	BaselinePQCReady    int      `json:"baseline_pqc_ready"`
+	CurrentPQCReady     int      `json:"current_pqc_ready"`
+	BaselinePQCPct      float64  `json:"baseline_pqc_pct"`
+	CurrentPQCPct       float64  `json:"current_pqc_pct"`
+	PQCPctDelta         *float64 `json:"pqc_pct_delta"`
+	BaselineScore       int      `json:"baseline_score"`
+	CurrentScore        int      `json:"current_score"`
+	ScoreDelta          *int     `json:"score_delta"`
 }
 
-// DiffReport is the top-level before/after remediation comparison artifact.
+// DiffReport describes observed differences between two snapshots.
 type DiffReport struct {
 	SchemaVersion   string         `json:"schema_version"`
 	ToolName        string         `json:"tool_name"`
@@ -100,6 +104,7 @@ type DiffReport struct {
 	CurrentAt       time.Time      `json:"current_at"`
 	BaselineVantage string         `json:"baseline_vantage,omitempty"`
 	CurrentVantage  string         `json:"current_vantage,omitempty"`
+	ComparisonNote  string         `json:"comparison_note"`
 	Summary         DiffSummary    `json:"summary"`
 	Changes         []EndpointDiff `json:"changes"`
 }
@@ -121,7 +126,7 @@ func LoadReport(path string) (*scanner.ScanReport, string, error) {
 	return &rep, digest, nil
 }
 
-// Compare computes a deterministic before/after remediation diff between two ScanReports.
+// Compare computes a deterministic before/after diff between two ScanReports.
 func Compare(baseline, current *scanner.ScanReport, opts Options) *DiffReport {
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -171,20 +176,43 @@ func Compare(baseline, current *scanner.ScanReport, opts Options) *DiffReport {
 		dr.Summary.CurrentPQCPct = current.Summary.PQCReadinessPct
 		dr.Summary.CurrentScore = current.Summary.OverallReadinessScore
 	}
-	dr.Summary.PQCPctDelta = math.Round((dr.Summary.CurrentPQCPct-dr.Summary.BaselinePQCPct)*10) / 10
-	dr.Summary.ScoreDelta = dr.Summary.CurrentScore - dr.Summary.BaselineScore
-
-	baseMap := map[string]scanner.EndpointResult{}
-	if baseline != nil {
-		for _, r := range baseline.Results {
-			baseMap[endpointKey(r)] = r
-		}
+	dr.ComparisonNote = "Changes describe observations only. They do not establish who made a change or what caused it."
+	mismatch := comparisonMismatch(baseline, current)
+	if mismatch != "" {
+		dr.ComparisonNote += " " + mismatch
+	} else if baseline.SchemaVersion == "" || baseline.Vantage == "" || baseline.MethodologyVersion == "" || len(baseline.OfferedPQCGroups) == 0 ||
+		baseline.GoVersion == "" || baseline.ToolName == "" || baseline.ToolVersion == "" {
+		dr.ComparisonNote += " Both snapshots omit some measurement metadata. Comparability is unverified."
 	}
-	currMap := map[string]scanner.EndpointResult{}
-	if current != nil {
-		for _, r := range current.Results {
-			currMap[endpointKey(r)] = r
+
+	// An ambiguous address cannot safely use the last row as a representative.
+	ambiguous := make(map[string]bool)
+	index := func(report *scanner.ScanReport) map[string]scanner.EndpointResult {
+		rows := make(map[string]scanner.EndpointResult)
+		if report != nil {
+			for _, r := range report.Results {
+				k := endpointKey(r)
+				if _, ok := rows[k]; ok || strings.TrimSpace(k) == "" {
+					ambiguous[k] = true
+				}
+				rows[k] = r
+			}
 		}
+		return rows
+	}
+	baseMap, currMap := index(baseline), index(current)
+	for key := range ambiguous {
+		_, inBase := baseMap[key]
+		_, inCurrent := currMap[key]
+		if inBase && inCurrent {
+			dr.Summary.Matched++
+		}
+		dr.Changes = append(dr.Changes, EndpointDiff{
+			Address: key, Change: ChangeUnknown,
+			Summary: "Unknown outcome. Missing or duplicate address key. Review all original rows.",
+		})
+		delete(baseMap, key)
+		delete(currMap, key)
 	}
 
 	seen := map[string]bool{}
@@ -193,7 +221,7 @@ func Compare(baseline, current *scanner.ScanReport, opts Options) *DiffReport {
 		afterCopy := after
 		if before, ok := baseMap[key]; ok {
 			beforeCopy := before
-			ed := diffMatched(&beforeCopy, &afterCopy)
+			ed := diffMatched(&beforeCopy, &afterCopy, mismatch)
 			dr.Changes = append(dr.Changes, ed)
 			dr.Summary.Matched++
 		} else {
@@ -235,6 +263,8 @@ func Compare(baseline, current *scanner.ScanReport, opts Options) *DiffReport {
 			dr.Summary.Changed++
 		case ChangeUnchanged:
 			dr.Summary.Unchanged++
+		case ChangeUnknown:
+			dr.Summary.Unknown++
 		}
 		if ch.PQCUpgraded {
 			dr.Summary.PQCUpgrades++
@@ -247,6 +277,15 @@ func Compare(baseline, current *scanner.ScanReport, opts Options) *DiffReport {
 		}
 	}
 	dr.Summary.TotalEndpoints = len(dr.Changes)
+	// The source summaries cover whole snapshots. Only subtract them for the same
+	// non-empty population of observed pairs. A missing delta is different from zero.
+	s := &dr.Summary
+	if s.Matched > 0 && s.Unknown == 0 && s.Added == 0 && s.Removed == 0 {
+		s.PQCPctDelta = new(math.Round((s.CurrentPQCPct-s.BaselinePQCPct)*10) / 10)
+		s.ScoreDelta = new(s.CurrentScore - s.BaselineScore)
+	} else {
+		dr.ComparisonNote += " Snapshot totals are descriptive. Deltas require the same nonempty set of comparable endpoints."
+	}
 
 	sort.Slice(dr.Changes, func(i, j int) bool {
 		oi, oj := changeOrder(dr.Changes[i].Change), changeOrder(dr.Changes[j].Change)
@@ -259,14 +298,68 @@ func Compare(baseline, current *scanner.ScanReport, opts Options) *DiffReport {
 	return dr
 }
 
-func diffMatched(before, after *scanner.EndpointResult) EndpointDiff {
-	resolved, newF := diffFindings(before.Findings, after.Findings)
-	bStatus, aStatus := statusRank(before.Status), statusRank(after.Status)
-	bGrade, aGrade := gradeRank(before.Grade), gradeRank(after.Grade)
+func comparisonMismatch(before, after *scanner.ScanReport) string {
+	if before == nil || after == nil {
+		return "A snapshot is missing."
+	}
+	var fields []string
+	if before.SchemaVersion != after.SchemaVersion {
+		fields = append(fields, "report schema")
+	}
+	if before.Vantage != after.Vantage {
+		fields = append(fields, "vantage")
+	}
+	if before.ToolName != after.ToolName || before.ToolVersion != after.ToolVersion {
+		fields = append(fields, "scanner name or version")
+	}
+	if before.GoVersion != after.GoVersion {
+		fields = append(fields, "Go version")
+	}
+	if before.MethodologyVersion != after.MethodologyVersion {
+		fields = append(fields, "methodology version")
+	}
+	if !slices.Equal(before.OfferedPQCGroups, after.OfferedPQCGroups) {
+		fields = append(fields, "ordered PQC groups")
+	}
+	if len(fields) > 0 {
+		return "Snapshots differ in " + strings.Join(fields, ", ") + ". Matched outcomes are unknown."
+	}
+	return ""
+}
 
-	pqcUpgraded := !before.PQCReady && after.PQCReady
-	pqcRegressed := before.PQCReady && !after.PQCReady
-	intolResolved := before.HybridClientHelloIntolerant && !after.HybridClientHelloIntolerant && after.Status != scanner.StatusUnreachable
+func diffMatched(before, after *scanner.EndpointResult, mismatch string) EndpointDiff {
+	ed := EndpointDiff{
+		Address: endpointKey(*after),
+		Host:    after.Host,
+		Port:    after.Port,
+		Before:  before,
+		After:   after,
+	}
+	bStatus, aStatus := statusRank(before.Status), statusRank(after.Status)
+	if bStatus == 0 || aStatus == 0 || mismatch != "" {
+		ed.Change = ChangeUnknown
+		ed.Summary = "Unknown outcome. Measurement settings differ."
+		if bStatus == 0 || aStatus == 0 {
+			ed.Summary = fmt.Sprintf("Unknown outcome (%s -> %s). Both observations need a recognized, reachable status.",
+				emptyVal(string(before.Status), "missing"), emptyVal(string(after.Status), "missing"))
+		}
+		return ed
+	}
+
+	if (before.Input != "" || after.Input != "") && !strings.EqualFold(before.Input, after.Input) {
+		ed.Change, ed.Summary = ChangeUnknown, "Unknown outcome. The original service inputs differ."
+		return ed
+	}
+	for _, r := range []*scanner.EndpointResult{before, after} {
+		if r.Status == scanner.StatusIntolerant || r.HybridClientHelloIntolerant || r.Error != "" ||
+			(r.BrowserProbe != nil && (!r.BrowserProbe.Succeeded || r.BrowserProbe.Error != "" || r.BrowserProbe.FailureKind != "")) {
+			ed.Change, ed.Summary = ChangeUnknown, "Unknown outcome. A failed mixed offer or fallback cannot establish a comparable negotiation."
+			return ed
+		}
+	}
+
+	resolved, newF := diffFindings(before.Findings, after.Findings)
+	bGrade, aGrade := gradeRank(before.Grade), gradeRank(after.Grade)
 
 	var change ChangeKind
 	switch {
@@ -286,20 +379,14 @@ func diffMatched(before, after *scanner.EndpointResult) EndpointDiff {
 		change = ChangeUnchanged
 	}
 
-	return EndpointDiff{
-		Address:             endpointKey(*after),
-		Host:                after.Host,
-		Port:                after.Port,
-		Change:              change,
-		Summary:             buildSummaryLine(change, before, after, resolved, newF),
-		Before:              before,
-		After:               after,
-		ResolvedFindings:    resolved,
-		NewFindings:         newF,
-		PQCUpgraded:         pqcUpgraded,
-		PQCRegressed:        pqcRegressed,
-		IntoleranceResolved: intolResolved,
-	}
+	ed.Change = change
+	ed.Summary = buildSummaryLine(change, before, after, resolved, newF)
+	ed.ResolvedFindings = resolved
+	ed.NewFindings = newF
+	ed.PQCUpgraded = before.Status != scanner.StatusPQCReady && after.Status == scanner.StatusPQCReady
+	ed.PQCRegressed = before.Status == scanner.StatusPQCReady && after.Status != scanner.StatusPQCReady
+	ed.IntoleranceResolved = before.HybridClientHelloIntolerant && !after.HybridClientHelloIntolerant
+	return ed
 }
 
 func buildSummaryLine(change ChangeKind, before, after *scanner.EndpointResult, resolved, newF []string) string {
@@ -311,7 +398,7 @@ func buildSummaryLine(change ChangeKind, before, after *scanner.EndpointResult, 
 		verb := "Changed"
 		switch change {
 		case ChangeRemediated:
-			verb = "Upgraded"
+			verb = "Observed improvement"
 		case ChangeRegressed:
 			verb = "Regressed"
 		}
@@ -327,7 +414,7 @@ func buildSummaryLine(change ChangeKind, before, after *scanner.EndpointResult, 
 		parts = append(parts, fmt.Sprintf("Grade %s -> %s", before.Grade, after.Grade))
 	}
 	if len(resolved) > 0 {
-		parts = append(parts, fmt.Sprintf("resolved: %s", strings.Join(resolved, ", ")))
+		parts = append(parts, fmt.Sprintf("no longer observed: %s", strings.Join(resolved, ", ")))
 	}
 	if len(newF) > 0 {
 		parts = append(parts, fmt.Sprintf("new: %s", strings.Join(newF, ", ")))
@@ -414,12 +501,14 @@ func changeOrder(c ChangeKind) int {
 		return 1
 	case ChangeChanged:
 		return 2
-	case ChangeAdded:
+	case ChangeUnknown:
 		return 3
-	case ChangeRemoved:
+	case ChangeAdded:
 		return 4
-	default:
+	case ChangeRemoved:
 		return 5
+	default:
+		return 6
 	}
 }
 

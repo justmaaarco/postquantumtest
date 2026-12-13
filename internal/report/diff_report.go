@@ -17,6 +17,29 @@ import (
 	"github.com/justmaaarco/postquantumtest/internal/scanner"
 )
 
+const defaultDiffTitle = "Post-Quantum TLS Snapshot Comparison"
+
+func changeLabel(c diff.ChangeKind) string {
+	if c == diff.ChangeRemediated {
+		return "improved"
+	}
+	return string(c)
+}
+
+func scoreDelta(s diff.DiffSummary) string {
+	if s.ScoreDelta == nil {
+		return "n/a"
+	}
+	return fmt.Sprintf("%+d points", *s.ScoreDelta)
+}
+
+func pqcDelta(s diff.DiffSummary) string {
+	if s.PQCPctDelta == nil {
+		return "n/a"
+	}
+	return fmt.Sprintf("%+.1f pp", *s.PQCPctDelta)
+}
+
 // WriteDiffTable writes a terminal summary of before/after endpoint changes.
 func WriteDiffTable(w io.Writer, d *diff.DiffReport, useColor bool) error {
 	paint := func(code, text string) string {
@@ -28,7 +51,7 @@ func WriteDiffTable(w io.Writer, d *diff.DiffReport, useColor bool) error {
 
 	title := d.ReportTitle
 	if title == "" {
-		title = "Post-Quantum Test (postquantumtest.io) — Remediation Diff Report"
+		title = defaultDiffTitle
 	}
 	fmt.Fprintf(w, "\n%s\n", paint(ansiBold, title))
 	if d.ClientName != "" {
@@ -68,12 +91,13 @@ func WriteDiffTable(w io.Writer, d *diff.DiffReport, useColor bool) error {
 
 	s := d.Summary
 	fmt.Fprintf(w, "\n%s\n", paint(ansiBold, "Diff Summary"))
-	fmt.Fprintf(w, "  Endpoints:       %d total (%d remediated, %d regressed, %d changed, %d added, %d removed, %d unchanged)\n",
-		s.TotalEndpoints, s.Remediated, s.Regressed, s.Changed, s.Added, s.Removed, s.Unchanged)
-	fmt.Fprintf(w, "  PQC Ready:       %d (%.1f%%) -> %d (%.1f%%) [delta %+.1f pp, %d upgrades, %d regressions]\n",
-		s.BaselinePQCReady, s.BaselinePQCPct, s.CurrentPQCReady, s.CurrentPQCPct, s.PQCPctDelta, s.PQCUpgrades, s.PQCRegressions)
-	fmt.Fprintf(w, "  Overall Score:   %d -> %d (delta %+d)\n", s.BaselineScore, s.CurrentScore, s.ScoreDelta)
-	fmt.Fprintf(w, "  Middlebox Fixes: %d resolved\n", s.IntoleranceResolved)
+	fmt.Fprintf(w, "  Endpoints:       %d total (%d improved, %d regressed, %d changed, %d added, %d removed, %d unchanged, %d unknown)\n",
+		s.TotalEndpoints, s.Remediated, s.Regressed, s.Changed, s.Added, s.Removed, s.Unchanged, s.Unknown)
+	fmt.Fprintf(w, "  PQC Ready:       %d (%.1f%%) -> %d (%.1f%%) [delta %s, %d upgrades, %d regressions]\n",
+		s.BaselinePQCReady, s.BaselinePQCPct, s.CurrentPQCReady, s.CurrentPQCPct, pqcDelta(s), s.PQCUpgrades, s.PQCRegressions)
+	fmt.Fprintf(w, "  Overall Score:   %d -> %d (delta %s)\n", s.BaselineScore, s.CurrentScore, scoreDelta(s))
+	fmt.Fprintf(w, "  Hybrid intolerance no longer observed on %d endpoint(s)\n", s.IntoleranceResolved)
+	fmt.Fprintln(w, d.ComparisonNote)
 	if d.BaselineSHA256 != "" || d.CurrentSHA256 != "" {
 		fmt.Fprintf(w, "  Baseline SHA256: %s\n", emptyDash(d.BaselineSHA256))
 		fmt.Fprintf(w, "  Current SHA256:  %s\n", emptyDash(d.CurrentSHA256))
@@ -83,16 +107,16 @@ func WriteDiffTable(w io.Writer, d *diff.DiffReport, useColor bool) error {
 }
 
 func colorChange(c diff.ChangeKind, useColor bool) string {
-	label := string(c)
+	label := changeLabel(c)
 	if !useColor {
 		return label
 	}
 	switch c {
-	case diff.ChangeRemediated, diff.ChangeAdded:
+	case diff.ChangeRemediated:
 		return ansiGreen + label + ansiReset
-	case diff.ChangeRegressed, diff.ChangeRemoved:
+	case diff.ChangeRegressed:
 		return ansiRed + label + ansiReset
-	case diff.ChangeChanged:
+	case diff.ChangeChanged, diff.ChangeUnknown:
 		return ansiYellow + label + ansiReset
 	default:
 		return ansiDim + label + ansiReset
@@ -106,11 +130,11 @@ func WriteDiffJSON(w io.Writer, d *diff.DiffReport) error {
 	return enc.Encode(d)
 }
 
-// WriteDiffMarkdown renders a before/after remediation verification report in Markdown.
+// WriteDiffMarkdown renders a snapshot comparison in Markdown.
 func WriteDiffMarkdown(w io.Writer, d *diff.DiffReport) error {
 	title := d.ReportTitle
 	if title == "" {
-		title = "Post-Quantum Cryptography (PQC) Remediation Verification Report"
+		title = defaultDiffTitle
 	}
 
 	fmt.Fprintf(w, "# %s\n\n", mdText(title))
@@ -126,7 +150,7 @@ func WriteDiffMarkdown(w io.Writer, d *diff.DiffReport) error {
 		fmt.Fprintf(w, " (vantage: `%s`)", mdText(d.BaselineVantage))
 	}
 	fmt.Fprint(w, "  \n")
-	fmt.Fprintf(w, "**Verification Snapshot:** %s UTC", d.CurrentAt.UTC().Format("2006-01-02 15:04"))
+	fmt.Fprintf(w, "**Current Snapshot:** %s UTC", d.CurrentAt.UTC().Format("2006-01-02 15:04"))
 	if d.CurrentVantage != "" {
 		fmt.Fprintf(w, " (vantage: `%s`)", mdText(d.CurrentVantage))
 	}
@@ -134,14 +158,14 @@ func WriteDiffMarkdown(w io.Writer, d *diff.DiffReport) error {
 	fmt.Fprintf(w, "**Scanner:** %s %s ([postquantumtest.io](https://postquantumtest.io))\n\n", d.ToolName, d.ToolVersion)
 
 	s := d.Summary
-	fmt.Fprintf(w, "## Remediation Summary\n\n")
+	fmt.Fprintf(w, "## Comparison Summary\n\n%s\n\n", mdText(d.ComparisonNote))
 	fmt.Fprintf(w, "| Metric | Baseline | Current | Delta |\n|---|---|---|---|\n")
-	fmt.Fprintf(w, "| **Overall Readiness Score** | %d / 100 | %d / 100 | **%+d** |\n", s.BaselineScore, s.CurrentScore, s.ScoreDelta)
-	fmt.Fprintf(w, "| **PQC Hybrid Ready** | %d (%.1f%%) | %d (%.1f%%) | **%+.1f pp** |\n", s.BaselinePQCReady, s.BaselinePQCPct, s.CurrentPQCReady, s.CurrentPQCPct, s.PQCPctDelta)
+	fmt.Fprintf(w, "| **Overall Readiness Score** | %d / 100 | %d / 100 | **%s** |\n", s.BaselineScore, s.CurrentScore, scoreDelta(s))
+	fmt.Fprintf(w, "| **PQC Hybrid Ready** | %d (%.1f%%) | %d (%.1f%%) | **%s** |\n", s.BaselinePQCReady, s.BaselinePQCPct, s.CurrentPQCReady, s.CurrentPQCPct, pqcDelta(s))
 	fmt.Fprintf(w, "| **PQC Upgrades / Regressions** | — | %d upgraded / %d regressed | — |\n", s.PQCUpgrades, s.PQCRegressions)
-	fmt.Fprintf(w, "| **Middlebox Intolerance Resolved** | — | %d endpoint(s) | — |\n", s.IntoleranceResolved)
-	fmt.Fprintf(w, "| **Endpoint Changes** | — | %d remediated, %d regressed, %d changed, %d added, %d removed, %d unchanged | — |\n\n",
-		s.Remediated, s.Regressed, s.Changed, s.Added, s.Removed, s.Unchanged)
+	fmt.Fprintf(w, "| **Hybrid Intolerance No Longer Observed** | — | %d endpoint(s) | — |\n", s.IntoleranceResolved)
+	fmt.Fprintf(w, "| **Endpoint Changes** | — | %d improved, %d regressed, %d changed, %d added, %d removed, %d unchanged, %d unknown | — |\n\n",
+		s.Remediated, s.Regressed, s.Changed, s.Added, s.Removed, s.Unchanged, s.Unknown)
 
 	fmt.Fprintf(w, "## Endpoint Before / After Comparison\n\n")
 	fmt.Fprintf(w, "| Endpoint | Outcome | Before | After | Summary |\n")
@@ -157,7 +181,7 @@ func WriteDiffMarkdown(w io.Writer, d *diff.DiffReport) error {
 		}
 		fmt.Fprintf(w, "| `%s` | **%s** | %s | %s | %s |\n",
 			mdEscape(ch.Address),
-			ch.Change,
+			changeLabel(ch.Change),
 			beforeStr,
 			afterStr,
 			mdText(ch.Summary),
@@ -191,6 +215,7 @@ type diffHTMLData struct {
 
 var diffHTMLTemplate = template.Must(template.New("diff").Funcs(template.FuncMap{
 	"changeClass": changeCSSClass,
+	"changeLabel": changeLabel,
 	"endpointSnapshot": func(r *scanner.EndpointResult) string {
 		if r == nil {
 			return "—"
@@ -250,42 +275,43 @@ var diffHTMLTemplate = template.Must(template.New("diff").Funcs(template.FuncMap
 <body>
 <div class="container">
   <header>
-    <div class="eyebrow">Before / After Post-Quantum TLS Remediation Verification</div>
+    <div class="eyebrow">Before / After Post-Quantum TLS Observations</div>
     <h1>{{.Title}}</h1>
     <div class="meta">
       {{if .ClientName}}<span><strong>Client:</strong> {{.ClientName}}</span>{{end}}
       {{if .AuthorName}}<span><strong>Prepared by:</strong> {{.AuthorName}}</span>{{end}}
       <span><strong>Baseline:</strong> {{.BaselineAt}} UTC{{if .Diff.BaselineVantage}} ({{.Diff.BaselineVantage}}){{end}}</span>
-      <span><strong>Verified:</strong> {{.CurrentAt}} UTC{{if .Diff.CurrentVantage}} ({{.Diff.CurrentVantage}}){{end}}</span>
+      <span><strong>Current:</strong> {{.CurrentAt}} UTC{{if .Diff.CurrentVantage}} ({{.Diff.CurrentVantage}}){{end}}</span>
       <span><strong>Engine:</strong> {{.ToolLine}}</span>
     </div>
   </header>
 
+  <p>{{.Diff.ComparisonNote}}</p>
   <div class="grid">
     <div class="kpi">
       <div class="label">Readiness Score</div>
       <div class="value">{{.Diff.Summary.BaselineScore}} &rarr; {{.Diff.Summary.CurrentScore}}</div>
-      <div class="sub">Delta: {{.ScoreDelta}} points</div>
+      <div class="sub">Delta: {{.ScoreDelta}}</div>
     </div>
     <div class="kpi">
       <div class="label">PQC Hybrid Ready</div>
       <div class="value">{{printf "%.1f%%" .Diff.Summary.BaselinePQCPct}} &rarr; {{printf "%.1f%%" .Diff.Summary.CurrentPQCPct}}</div>
-      <div class="sub">{{.PQCPctDelta}} pp ({{.Diff.Summary.PQCUpgrades}} upgraded, {{.Diff.Summary.PQCRegressions}} regressed)</div>
+      <div class="sub">Delta: {{.PQCPctDelta}} ({{.Diff.Summary.PQCUpgrades}} upgraded, {{.Diff.Summary.PQCRegressions}} regressed)</div>
     </div>
     <div class="kpi">
-      <div class="label">Remediated Endpoints</div>
+      <div class="label">Observed Improvements</div>
       <div class="value">{{.Diff.Summary.Remediated}}</div>
-      <div class="sub">{{.Diff.Summary.IntoleranceResolved}} middlebox intolerance resolved</div>
+      <div class="sub">Hybrid intolerance no longer observed on {{.Diff.Summary.IntoleranceResolved}} endpoint(s)</div>
     </div>
     <div class="kpi">
       <div class="label">Snapshot Coverage</div>
       <div class="value">{{.Diff.Summary.Matched}} matched</div>
-      <div class="sub">{{.Diff.Summary.Added}} added &middot; {{.Diff.Summary.Removed}} removed &middot; {{.Diff.Summary.Unchanged}} unchanged</div>
+      <div class="sub">{{.Diff.Summary.Unknown}} unknown &middot; {{.Diff.Summary.Added}} added &middot; {{.Diff.Summary.Removed}} removed &middot; {{.Diff.Summary.Unchanged}} unchanged</div>
     </div>
   </div>
 
   <section>
-    <h2>Endpoint Remediation Comparison</h2>
+    <h2>Endpoint Comparison</h2>
     <table>
       <thead>
         <tr>
@@ -300,12 +326,12 @@ var diffHTMLTemplate = template.Must(template.New("diff").Funcs(template.FuncMap
         {{range .Diff.Changes}}
         <tr>
           <td><code>{{.Address}}</code></td>
-          <td><span class="badge {{changeClass .Change}}">{{.Change}}</span></td>
+          <td><span class="badge {{changeClass .Change}}">{{changeLabel .Change}}</span></td>
           <td>{{endpointSnapshot .Before}}</td>
           <td>{{endpointSnapshot .After}}</td>
           <td>
             {{.Summary}}
-            {{if .ResolvedFindings}}<div><strong>Resolved:</strong> <code>{{join .ResolvedFindings ", "}}</code></div>{{end}}
+            {{if .ResolvedFindings}}<div><strong>No longer observed:</strong> <code>{{join .ResolvedFindings ", "}}</code></div>{{end}}
             {{if .NewFindings}}<div><strong>New:</strong> <code>{{join .NewFindings ", "}}</code></div>{{end}}
           </td>
         </tr>
@@ -329,11 +355,11 @@ var diffHTMLTemplate = template.Must(template.New("diff").Funcs(template.FuncMap
 </html>
 `))
 
-// WriteDiffHTML writes a self-contained, print-to-PDF remediation verification HTML report.
+// WriteDiffHTML writes a self-contained, print-to-PDF HTML snapshot comparison.
 func WriteDiffHTML(w io.Writer, d *diff.DiffReport) error {
 	title := d.ReportTitle
 	if title == "" {
-		title = "Post-Quantum Cryptography (PQC) Remediation Verification Report"
+		title = defaultDiffTitle
 	}
 	data := diffHTMLData{
 		Title:       title,
@@ -344,13 +370,13 @@ func WriteDiffHTML(w io.Writer, d *diff.DiffReport) error {
 		CurrentAt:   d.CurrentAt.UTC().Format("2006-01-02 15:04"),
 		ToolLine:    fmt.Sprintf("%s %s", d.ToolName, d.ToolVersion),
 		Diff:        d,
-		ScoreDelta:  fmt.Sprintf("%+d", d.Summary.ScoreDelta),
-		PQCPctDelta: fmt.Sprintf("%+.1f", d.Summary.PQCPctDelta),
+		ScoreDelta:  scoreDelta(d.Summary),
+		PQCPctDelta: pqcDelta(d.Summary),
 	}
 	return diffHTMLTemplate.Execute(w, data)
 }
 
-// WriteEvidenceBundle writes a tamper-evident before/after remediation bundle into dir:
+// WriteEvidenceBundle writes a before/after snapshot bundle into dir:
 // baseline.json, current.json (verbatim copies), diff.json, diff.md, diff.html, and SHA256SUMS.txt.
 func WriteEvidenceBundle(dir, baselinePath, currentPath string, d *diff.DiffReport) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -407,11 +433,11 @@ func WriteEvidenceBundle(dir, baselinePath, currentPath string, d *diff.DiffRepo
 
 func changeCSSClass(c diff.ChangeKind) string {
 	switch c {
-	case diff.ChangeRemediated, diff.ChangeAdded:
+	case diff.ChangeRemediated:
 		return "badge-green"
-	case diff.ChangeRegressed, diff.ChangeRemoved:
+	case diff.ChangeRegressed:
 		return "badge-red"
-	case diff.ChangeChanged:
+	case diff.ChangeChanged, diff.ChangeUnknown:
 		return "badge-amber"
 	default:
 		return "badge-slate"

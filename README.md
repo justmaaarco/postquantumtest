@@ -1,69 +1,31 @@
 # Post-Quantum Test CLI
 
-**Preference-aware Post-Quantum Cryptography (PQC) & TLS readiness measurement CLI with CycloneDX 1.6 CBOM generation, middlebox intolerance diagnostics, and SHA-256-verified remediation diffing.**
+**Measure TLS key exchange on authorized services and compare existing JSON reports offline.** `postquantumtestio` records what a Go client negotiated, inspects certificates and exports CycloneDX 1.6 cryptographic bills of materials (CBOMs). It uses the Go standard library.
 
-Built in pure Go (`crypto/tls`, Go 1.26+) with zero external dependencies for **U.S. infrastructure teams, public-sector operators, and security researchers** tracking TLS 1.3 ML-KEM migration under **NIST IR 8547, NIST SP 800-52r2, CNSA 2.0, OMB M-23-02, and RFC 10024**. Companion web checker: [postquantumtest.io](https://postquantumtest.io).
+[Quick start](#quick-start) · [Measurement methodology](METHODOLOGY.md) · [Offline research guide](research/README.md) · [Study protocol](research/PROTOCOL.md) · [Companion website](https://postquantumtest.io)
 
----
+## What the result means
 
-## In Plain English: What This Does & Why It Matters
+A team migrating a cloud service may see one successful hybrid key exchange and still need to decide whether to close the change ticket. Check that the service, client profile and observation location match before comparing reports. Evidence of persistence and the cause of a change must come from separate records.
 
-Even though large-scale quantum computers do not exist yet, attackers can **copy and store encrypted internet traffic today** and unlock it years from now once quantum hardware matures ("Harvest Now, Decrypt Later"). That puts long-lived medical records, banking sessions, and government portals at risk right now unless websites enable a NIST-standardized post-quantum hybrid key exchange (`X25519MLKEM768`).
+- **Hybrid negotiation.** `pqc_ready` means the mixed Go offer negotiated a hybrid group. `pqc_forced` means the mixed offer negotiated a classical group and a hybrid-only follow-up succeeded. Browser clients can produce different results.
+- **Uncertain outcomes.** A failed follow-up cannot rule out hybrid support. A timeout or reset followed by a successful classical fallback cannot identify the responsible device or setting.
+- **Certificate evidence.** The client inspects the certificate chain separately. A hybrid exchange alone cannot establish certificate validity or an organization’s security posture.
 
-![Why post-quantum TLS matters: Harvest Now, Decrypt Later](docs/assets/harvest-now-decrypt-later.svg)
+The CLI exports JSON, Markdown, printable HTML and CBOM reports. Offline comparisons can include the original inputs and a SHA-256 manifest. The [methodology](METHODOLOGY.md) explains the labels and limits. See [verification](verification/README.md) for independent review.
 
-`postquantumtestio` is a lightweight, non-invasive measurement tool that checks whether public websites are actually protected — and gives organizations verifiable proof when they fix gaps:
+## U.S. snapshot of 10 December 2026
 
-- **Checks websites like a normal visitor's browser:** It opens only standard HTTPS connections (no logins, no scraping, no intrusive probes) to see which cryptographic lock the server picks.
-- **Catches hidden misconfigurations & broken firewalls:** It distinguishes sites that are protected by default (`pqc_ready`) from sites where post-quantum security is installed but turned down (`pqc_forced`), outdated (`legacy_tls`), or blocked by old perimeter firewalls (`intolerant`).
-- **Creates audit-ready before/after proof:** Generates plain-English PDF-ready reports, standard CycloneDX 1.6 cryptographic inventories (CBOM), and tamper-evident SHA-256 before/after remediation bundles (`postquantumtestio diff`).
+The [archive](benchmarks/us/README.md) records 120 hybrid results among 153 reachable targets out of 155 selected. Percentages below use reachable records in each group. This was one run with the supplied location label `github-us`.
 
-![How postquantumtestio checks a website in 3 non-invasive steps](docs/assets/how-it-works-cascade.svg)
+| Selected group | Reachable | Hybrid with mixed offer | Other reachable results |
+|---|---:|---:|---|
+| State portals | 49 / 50 | 32 (65.3%) | 7 classical TLS 1.3, 10 legacy |
+| Federal portals | 35 / 35 | 31 (88.6%) | 3 legacy, 1 classical fallback after a failed mixed handshake |
+| Banks and credit unions | 35 / 35 | 31 (88.6%) | 4 legacy |
+| Health systems and insurers | 34 / 35 | 26 (76.5%) | 3 classical TLS 1.3, 5 legacy |
 
-### Snapshot: First U.S. Infrastructure Benchmark (10 Dec 2026)
-
-Measured from U.S.-hosted runners (`github-us`, [workflow run `48609028987`](https://github.com/justmaaarco/postquantumtest/actions/runs/48609028987)) using [`benchmarks/us/`](benchmarks/us/README.md):
-
-[Read and cite the U.S. benchmark on Post-Quantum Test](https://postquantumtest.io/study/us) for sector denominators, measurement notes, and versioned JSON, CBOM, and checksum downloads.
-
-| U.S. Sector | Reachable | Quantum-Safe Default (`pqc_ready`) | Gaps Observed |
-|---|---|---|---|
-| **U.S. State Portals (50)** | 49 / 50 | **32 (65.3%)** | 7 classical TLS 1.3 · 10 legacy TLS 1.2 |
-| **U.S. Federal Portals (35)** | 35 / 35 | **31 (88.6%)** | 3 legacy TLS 1.2 · 1 hybrid `ClientHello` middlebox reset (`energy.gov`) |
-| **U.S. Banks & Credit Unions (35)** | 35 / 35 | **31 (88.6%)** | 4 legacy TLS 1.2 |
-| **U.S. Health Systems & Insurers (35)** | 34 / 35 | **26 (76.5%)** | 3 classical TLS 1.3 · 5 legacy TLS 1.2 |
-
----
-
-## Why postquantumtestio?
-
-Most TLS scanners only tell you whether a server speaks TLS 1.3. Turning on Post-Quantum hybrid key exchange (`X25519MLKEM768`) in production exposes three real-world operational blind spots:
-
-1. **Expired/invalid certs hide cryptographic telemetry** — Standard TLS clients abort before you can inspect the negotiated key exchange. `postquantumtestio` runs `InsecureSkipVerify` during the probe and performs **manual `x509` chain verification afterwards**, so you always capture `ConnectionState().CurveID` *and* still catch expired/broken chains.
-2. **Server-preferred classical fallback (`pqc_forced`)** — Some TLS 1.3 servers support ML-KEM only when a client refuses classical curves, leaving normal browsers exposed to Harvest-Now-Decrypt-Later (HNDL). The 3-step preference-aware cascade separates default browser negotiation (`pqc_ready`) from forced-only support (`pqc_forced`).
-3. **~1.2 KB hybrid `ClientHello` middlebox intolerance** — Legacy firewalls, WAFs, and DPI load balancers frequently blackhole (timeout) or TCP-reset larger ML-KEM `ClientHello` packets while accepting classical TLS. `postquantumtestio` separates **TCP connect** from **TLS handshake** to distinguish:
-   - `clean_tls_alert` (server cleanly rejected hybrid ML-KEM, no middlebox breakage)
-   - `middlebox_timeout` (TCP succeeded, hybrid `ClientHello` silently dropped / blackholed)
-   - `middlebox_reset` (TCP `RST` or abrupt `EOF` right after sending hybrid `ClientHello`)
-   - `tcp_unreachable` (host/port unreachable)
-
----
-
-## Features
-
-- **Three-step preference-aware PQC cascade**:
-  1. **Probe 1 (Browser-like)**: Offers standardized hybrid ML-KEM curves (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) ahead of classical curves (`X25519`, `P-256`, `P-384`, `P-521`) to test what modern browsers negotiate by default (`pqc_ready`).
-  2. **Probe 2 (Strict PQC-only)**: If Probe 1 negotiates TLS 1.3 with a classical group, tests strictly ML-KEM curves to distinguish `pqc_forced` ("supported but not preferred") from `classical_only`.
-  3. **Probe 3 (Small classical fallback)**: If Probe 1 fails after TCP succeeded, falls back to a compact classical ClientHello (TLS 1.0–1.3) to classify ~1.2 KB hybrid `ClientHello` middlebox intolerance (`intolerant`) and measure legacy TLS servers.
-- **Before/after remediation diff & SHA-256 evidence bundles (`postquantumtestio diff`)**: Compare baseline and verification JSON snapshots across endpoints, track PQC upgrades and resolved middlebox intolerance, and export tamper-evident bundles (`SHA256SUMS.txt` + HTML/Markdown/JSON).
-- **Confirmed middlebox intolerance detection**: Flags endpoints where the ~1.2 KB hybrid `ClientHello` timed out or reset, while a smaller classical handshake succeeded.
-- **Manual X.509 certificate inspection**: Public key algorithm/bits, expiry countdown, chain validity, SANs, and SHA-256 fingerprint—even on expired certificates.
-- **CycloneDX 1.6 CBOM export (`--format cbom` / `--cbom-out`)**: Machine-readable Cryptographic Bill of Materials with `nistQuantumSecurityLevel` mapped for NIST IR 8547 and CNSA 2.0 inventories.
-- **Print-to-PDF HTML & Markdown assessment reports (`--html-out` / `--md-out`)**: Self-contained reports with `--client` and `--author` metadata and a 30/60/90-day migration roadmap.
-- **Cross-platform, zero external dependencies**: Pure Go standard library, single static binary for **macOS, Linux, and Windows**.
-
-See [METHODOLOGY.md](METHODOLOGY.md) for the full probe specification and [verification/](verification/README.md) to independently replicate results against OpenSSL 3.5+.
-For a single endpoint, the [OpenSSL walkthrough](https://postquantumtest.io/learn/check-post-quantum-tls-openssl) shows both handshakes and how to read the negotiated group.
+See the [U.S. study](https://postquantumtest.io/study/us) for downloads and measurement notes. The lists document historical selection and confer no authorization for new tests.
 
 ---
 
@@ -126,45 +88,31 @@ make build-all                         # macOS / Linux
 
 ## Quick Start
 
-### Scan one or more domains
+From the repository root, compare an archived report with itself. This exercises the comparison without contacting any listed service.
 
 ```bash
-postquantumtestio scan -L nist.gov cisa.gov cloudflare.com
+postquantumtestio diff benchmarks/us/snapshots/2026-12-10/us-states.json benchmarks/us/snapshots/2026-12-10/us-states.json
 ```
 
-### Generate an operator assessment package (JSON + CBOM + Markdown + PDF-ready HTML)
+Expect no hybrid upgrades or regressions. With [unreleased diff schema 1.1.0](CHANGELOG.md#unreleased), the unreachable record stays `unknown` even when compared with itself. Release v0.2.0 predates this treatment of missing and incompatible observations.
+
+With two authorized local reports, export a comparison and its input checksums.
 
 ```bash
-postquantumtestio scan -L -f benchmarks/us/us-states.txt \
-  --vantage us-east \
-  --client "State Infrastructure Baseline" \
-  --author "Marco Di Rosa" \
-  --cbom-out reports/us-states.cbom.json \
-  --html-out reports/us-states-report.html \
-  --md-out reports/us-states-report.md \
-  --json-out reports/us-states.json
+postquantumtestio diff --evidence-dir evidence-bundle baseline.json current.json
 ```
 
-Open `reports/us-states-report.html` in any browser and press **Ctrl/Cmd+P -> Save as PDF** for a clean, offline-safe report.
+Keep the bundle private. It contains copies of the original reports. For a controlled evaluation with synthetic records, see the [offline research guide](research/README.md).
 
-### Export CycloneDX 1.6 CBOM from stdin
+### Before a live measurement
 
-```bash
-cat domains.txt | postquantumtestio scan -f - --format cbom --quiet > inventory.cbom.json
-```
-
-### Verify remediation before & after with an evidence bundle
-
-```bash
-postquantumtestio scan -L -f targets.txt --vantage us-east --json-out baseline.json
-# ... after enabling X25519MLKEM768 or resolving middlebox intolerance ...
-postquantumtestio scan -L -f targets.txt --vantage us-east --json-out current.json
-postquantumtestio diff baseline.json current.json --evidence-dir evidence-bundle/
-```
+Only use `scan` on services you own or have explicit written permission to assess. On port 443, `-L` sends HTTP requests and can contact other destinations. The redirect heuristic cannot establish authorization. See the [security policy](SECURITY.md#responsible-scanning).
 
 ---
 
 ## CLI Reference
+
+The [research guide](research/README.md) documents the development verifier.
 
 ```text
 postquantumtestio scan [flags] [target ...]
@@ -174,7 +122,7 @@ Flags:
   -c, --concurrency <n>     Concurrent workers (default 20)
   -t, --timeout <duration>  Per-probe TCP/TLS timeout (default 8s)
   -p, --port <port>         Default port when omitted (default 443)
-  -L, --follow-redirects    Follow same-domain HTTPS redirects (e.g. apex -> www) before probing
+  -L, --follow-redirects    Discover a landing host using HTTP requests on port 443
   --format <fmt>            Primary output: table, json, cbom, markdown, html (default table)
   -o, --output <path>       Write primary output to file instead of stdout
   --json-out <path>         Also write full JSON report to path
@@ -194,9 +142,9 @@ Flags:
   --format <fmt>            Primary output: table, json, markdown, html (default table)
   -o, --output <path>       Write primary output to file instead of stdout
   --json-out <path>         Also write diff JSON to path
-  --md-out <path>           Also write Markdown remediation report to path
-  --html-out <path>         Also write print-to-PDF HTML remediation report to path
-  --evidence-dir <dir>      Write full tamper-evident bundle + SHA256SUMS.txt
+  --md-out <path>           Also write Markdown comparison report to path
+  --html-out <path>         Also write print-to-PDF HTML comparison report to path
+  --evidence-dir <dir>      Write inputs, reports and SHA256SUMS.txt
   --client <name>           Override organization name
   --author <name>           Override author or operator name
   --title <text>            Custom diff report title
@@ -208,45 +156,31 @@ Flags:
 
 ## Public JSON API (No API Key Required)
 
-Need to check a single domain or query the December 2026 benchmarks from a script, CI job, or AI agent without installing the CLI? The companion web service exposes free, keyless `GET` endpoints documented by an [OpenAPI 3.1 specification](https://postquantumtest.io/api/v1/openapi.json):
+The companion service provides keyless `GET` endpoints. Its [OpenAPI specification](https://postquantumtest.io/api/v1/openapi.json) and [terms](https://postquantumtest.io/terms) describe usage and caching. The web and CLI clients can use different measurement profiles.
 
 | Endpoint | Purpose |
 |---|---|
-| `GET https://postquantumtest.io/api/v1/check?domain=cloudflare.com` | Live browser-like ML-KEM TLS check with same-domain apex redirect resolution, forced-only detection, and certificate metadata (10-min cache; 30 fresh checks/hr per IP) |
-| `GET https://postquantumtest.io/api/v1/study/site?domain=barclays.co.uk` | Instant CC BY 4.0 lookup across the 873 reachable domains in the December 2026 global, UK, and EU benchmark (`404` JSON if absent) |
-| `GET https://postquantumtest.io/api/v1/study/summary` | Aggregate sector adoption totals for both the global/UK/EU (873 sites) and U.S. critical-sector (155 sites) benchmarks |
+| `/api/v1/study/summary` | Aggregate counts from the archived studies |
+| `/api/v1/study/site?domain={domain}` | Lookup in the December 9 web dataset |
+| `/api/v1/check?domain={domain}` | May trigger a live measurement. Use only within authorized scope. |
+
+The summary endpoint reads existing study data.
 
 ```bash
-curl -fsS "https://postquantumtest.io/api/v1/check?domain=cloudflare.com"
-curl -fsS "https://postquantumtest.io/api/v1/study/site?domain=barclays.co.uk"
 curl -fsS "https://postquantumtest.io/api/v1/study/summary"
 ```
 
-Benchmark data is licensed under CC BY 4.0; live check responses may be cached for up to 24 hours (see [API terms](https://postquantumtest.io/terms)). For bulk scanning, middlebox intolerance classification, CycloneDX 1.6 CBOMs, or SHA-256 diff bundles, run the local `postquantumtestio` CLI above.
+## Research and citation
 
----
-
-## U.S. Critical-Sector Benchmarks, Pilot Program & Replication
-
-- **U.S. Critical-Sector Benchmarks ([`benchmarks/us/`](benchmarks/us/README.md)):** Curated non-invasive public target lists across all 50 U.S. state portals, 35 federal executive portals, 35 U.S. banks/credit unions, and 35 U.S. health systems/insurers, paired with a monthly U.S.-vantage GitHub Actions workflow.
-- **U.S. Operator Pilot Program ([`pilot/`](pilot/README.md)):** Permission-first, zero-cost readiness baselines, CycloneDX 1.6 CBOMs, and SHA-256-verified before/after remediation bundles for U.S. public-sector, banking, healthcare, university, and critical-infrastructure operators.
-- **Independent Replication ([`verification/`](verification/README.md)):** 50-domain public test vector and OpenSSL 3.5+ `s_client` cross-check scripts (`bash` and PowerShell).
-- **Software citation:** See [`CITATION.cff`](CITATION.cff).
-- **December 2026 HTTPS measurements:** Cite the [versioned dataset on Zenodo](https://doi.org/10.5281/zenodo.25065465). The archive includes the CSV, JSON, methodology, and offline reproduction script.
-
----
+- [U.S. benchmark](benchmarks/us/README.md) includes the original snapshot and instructions for offline integrity checks.
+- [Operator pilot](pilot/README.md) invites a retrospective review of one change using authorized records kept locally.
+- [Verification guide](verification/README.md) explains what a comparison with another TLS implementation can establish.
+- Cite the software using [CITATION.cff](CITATION.cff). The [December 9 dataset DOI](https://doi.org/10.5281/zenodo.25065465) identifies the web dataset, separate from the U.S. snapshot and software.
 
 ## Roadmap
 
-- [x] Three-step preference-aware `X25519MLKEM768` cascade (`pqc_ready` vs. `pqc_forced`) + classical fallback
-- [x] Additional standardized PQC curves (`SecP256r1MLKEM768`, `SecP384r1MLKEM1024`)
-- [x] Hybrid `ClientHello` middlebox timeout/reset vs. clean TLS alert classification
-- [x] Manual `x509` chain verification & certificate hygiene findings
-- [x] CycloneDX 1.6 CBOM JSON export & print-to-PDF HTML / Markdown reports
-- [x] Diff mode (`postquantumtestio diff`) with SHA-256 evidence bundles
-- [x] Same-domain redirect resolution (`-L`) & U.S. critical-sector benchmark suite
-- [ ] Longitudinal U.S. sector snapshots & immutable Zenodo DOI dataset releases
-- [ ] Multi-vantage U.S. comparison reports (CDN POP / regional WAF variance)
+- [ ] Evaluate migration decisions against independent change histories, including incomplete records and reversals.
+- [ ] Report errors, inconclusive cases, time to decision and independent review outcomes under the [study protocol](research/PROTOCOL.md).
 
 ---
 
@@ -256,7 +190,7 @@ Only scan endpoints you own or have explicit written authorization to assess. Se
 
 ## Contributing
 
-Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and the [changelog](CHANGELOG.md). Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and the [changelog](CHANGELOG.md). Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 

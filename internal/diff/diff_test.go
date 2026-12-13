@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -160,8 +161,8 @@ func TestCompare_AllChangeKinds(t *testing.T) {
 		AuthorName: "Marco Di Rosa",
 	})
 
-	if dr.Summary.Remediated != 3 {
-		t.Errorf("Remediated = %d, want 3", dr.Summary.Remediated)
+	if dr.Summary.Remediated != 2 {
+		t.Errorf("Remediated = %d, want 2", dr.Summary.Remediated)
 	}
 	if dr.Summary.Regressed != 1 {
 		t.Errorf("Regressed = %d, want 1", dr.Summary.Regressed)
@@ -175,17 +176,85 @@ func TestCompare_AllChangeKinds(t *testing.T) {
 	if dr.Summary.Removed != 1 {
 		t.Errorf("Removed = %d, want 1", dr.Summary.Removed)
 	}
-	if dr.Summary.PQCUpgrades != 3 {
-		t.Errorf("PQCUpgrades = %d, want 3", dr.Summary.PQCUpgrades)
+	if dr.Summary.PQCUpgrades != 2 {
+		t.Errorf("PQCUpgrades = %d, want 2", dr.Summary.PQCUpgrades)
 	}
 	if dr.Summary.PQCRegressions != 1 {
 		t.Errorf("PQCRegressions = %d, want 1", dr.Summary.PQCRegressions)
 	}
-	if dr.Summary.IntoleranceResolved != 1 {
-		t.Errorf("IntoleranceResolved = %d, want 1", dr.Summary.IntoleranceResolved)
+	if dr.Summary.IntoleranceResolved != 0 || dr.Summary.Unknown != 1 {
+		t.Errorf("IntoleranceResolved = %d, want 0 (one unknown)", dr.Summary.IntoleranceResolved)
 	}
 	if dr.Changes[0].Change != ChangeRemediated {
 		t.Errorf("first sorted change = %q, want remediated", dr.Changes[0].Change)
+	}
+	if dr.Summary.PQCPctDelta != nil || dr.Summary.ScoreDelta != nil {
+		t.Error("different endpoint populations should have no aggregate deltas")
+	}
+}
+
+func TestUnknownPairsDoNotInferChange(t *testing.T) {
+	ready := scanner.EndpointResult{Address: "a:443", Status: scanner.StatusPQCReady, PQCReady: true, Grade: "A"}
+	intolerant := scanner.EndpointResult{
+		Address: "a:443", Status: scanner.StatusIntolerant, Grade: "D", HybridClientHelloIntolerant: true,
+		Findings: []scanner.Finding{{Code: "HYBRID_CLIENTHELLO_INTOLERANCE"}},
+	}
+	for _, status := range []scanner.Status{scanner.StatusUnreachable, "", "unknown", "future_status"} {
+		missing := scanner.EndpointResult{Address: "a:443", Status: status, Grade: "N/A"}
+		for _, pair := range [][2]scanner.EndpointResult{
+			{missing, ready}, {ready, missing}, {missing, missing}, {intolerant, missing}, {missing, intolerant},
+		} {
+			t.Run(string(pair[0].Status)+"_to_"+string(pair[1].Status), func(t *testing.T) {
+				dr := Compare(makeReport(time.Time{}, pair[:1]), makeReport(time.Time{}, pair[1:]), Options{})
+				s := dr.Summary
+				if s.Matched != 1 || s.Unknown != 1 || s.Unchanged+s.Changed+s.Remediated+s.Regressed != 0 ||
+					s.PQCUpgrades+s.PQCRegressions+s.IntoleranceResolved != 0 || s.PQCPctDelta != nil || s.ScoreDelta != nil {
+					t.Fatalf("unexpected summary: %+v", s)
+				}
+				ch := dr.Changes[0]
+				if ch.Change != ChangeUnknown || ch.Before.Status != pair[0].Status || ch.After.Status != pair[1].Status ||
+					ch.PQCUpgraded || ch.PQCRegressed || ch.IntoleranceResolved || len(ch.ResolvedFindings)+len(ch.NewFindings) != 0 {
+					t.Errorf("unexpected endpoint change: %+v", ch)
+				}
+			})
+		}
+	}
+}
+
+func TestComparisonMetadata(t *testing.T) {
+	before := makeReport(time.Time{}, []scanner.EndpointResult{{Address: "a:443", Status: scanner.StatusClassicalOnly, Grade: "B"}})
+	after := makeReport(time.Time{}, []scanner.EndpointResult{{Address: "a:443", Status: scanner.StatusPQCReady, PQCReady: true, Grade: "A"}})
+	legacy := Compare(before, after, Options{})
+	if legacy.Summary.PQCUpgrades != 1 || !strings.Contains(legacy.ComparisonNote, "unverified") {
+		t.Errorf("incomplete legacy metadata should be disclosed: %+v", legacy)
+	}
+	for _, r := range []*scanner.ScanReport{before, after} {
+		r.GoVersion = "go1.26.0"
+		r.MethodologyVersion = scanner.MethodologyVersion
+		r.OfferedPQCGroups = []string{"group1", "group2"}
+	}
+	same := Compare(before, before, Options{})
+	if same.Summary.Unchanged != 1 || same.Summary.PQCPctDelta == nil || *same.Summary.PQCPctDelta != 0 ||
+		same.Summary.ScoreDelta == nil || *same.Summary.ScoreDelta != 0 || strings.Contains(same.ComparisonNote, "unverified") {
+		t.Errorf("matched observations need explicit zero deltas: %+v", same)
+	}
+	for field, mutate := range map[string]func(*scanner.ScanReport){
+		"report schema":           func(r *scanner.ScanReport) { r.SchemaVersion = "other" },
+		"vantage":                 func(r *scanner.ScanReport) { r.Vantage = "us-west" },
+		"methodology version":     func(r *scanner.ScanReport) { r.MethodologyVersion = "" },
+		"scanner name or version": func(r *scanner.ScanReport) { r.ToolVersion = "0.3.0" },
+		"Go version":              func(r *scanner.ScanReport) { r.GoVersion = "go1.26.1" },
+		"ordered PQC groups":      func(r *scanner.ScanReport) { r.OfferedPQCGroups = []string{"group2", "group1"} },
+	} {
+		t.Run(field, func(t *testing.T) {
+			other := *after
+			mutate(&other)
+			dr := Compare(before, &other, Options{})
+			if dr.Summary.Unknown != 1 || dr.Summary.PQCUpgrades != 0 || dr.Summary.PQCPctDelta != nil ||
+				dr.Summary.ScoreDelta != nil || !strings.Contains(dr.ComparisonNote, field) {
+				t.Errorf("incompatible metadata should preclude inference: %+v", dr)
+			}
+		})
 	}
 }
 
@@ -211,5 +280,24 @@ func TestLoadReport_SHA256(t *testing.T) {
 	}
 	if loaded.Vantage != "us-east" {
 		t.Errorf("Vantage = %q, want us-east", loaded.Vantage)
+	}
+}
+
+func TestAmbiguousEvidence(t *testing.T) {
+	a := scanner.EndpointResult{Input: "a.test", Address: "a.test:443", Status: scanner.StatusClassicalOnly}
+	b := a
+	b.Status = scanner.StatusPQCReady
+	b.PQCReady = true
+	bad := a
+	bad.BrowserProbe = &scanner.ProbeDetail{Succeeded: false}
+	other := a
+	other.Input = "other.test"
+	for _, pair := range [][2][]scanner.EndpointResult{
+		{{a, b}, {b}}, {{a}, {b, a}}, {{a, b}, nil}, {nil, {a, b}}, {{bad}, {b}}, {{other}, {b}}, {{b}, {bad}}, {{{}}, {{}}},
+	} {
+		r := Compare(makeReport(time.Time{}, pair[0]), makeReport(time.Time{}, pair[1]), Options{})
+		if len(r.Changes) != 1 || r.Summary.Unknown != 1 || r.Summary.PQCUpgrades+r.Summary.PQCRegressions != 0 || r.Summary.ScoreDelta != nil {
+			t.Fatalf("ambiguous rows produced a decision: %+v", r.Summary)
+		}
 	}
 }

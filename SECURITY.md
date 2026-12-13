@@ -52,4 +52,8 @@ gh attestation verify "$FILE" --repo justmaaarco/postquantumtest
 
 ## Responsible Scanning
 
-`postquantumtestio` performs standard TLS handshakes against the hosts you specify. **Only scan infrastructure you own or have explicit written authorization to assess.**
+**Only contact infrastructure you own or have explicit written authorization to assess.** Historical lists, sample files and benchmark reports confer no permission.
+
+The scanner’s default mode uses TLS handshakes. On port 443, `-L` adds an HTTPS `HEAD` request and may retry with `GET` or follow redirects. The parent-domain check does not establish ownership or constrain all destinations to the original scheme and port. Leave discovery disabled unless every request and destination is in scope.
+
+The OpenSSL helpers also make live connections using addresses from input reports. Never supply untrusted or archived reports to these helpers. For offline work, use [archive checks](benchmarks/us/README.md) and [report comparisons](METHODOLOGY.md#offline-report-comparison). Keep identifying records and generated bundles private unless the owner authorizes disclosure.

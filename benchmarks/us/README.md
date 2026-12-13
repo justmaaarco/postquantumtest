@@ -1,44 +1,25 @@
-# U.S. Critical-Sector Post-Quantum TLS Benchmarks
+# U.S. TLS measurement archive
 
-This directory contains curated, non-invasive public target lists for longitudinal measurement of hybrid post-quantum TLS key exchange (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) across four U.S. sectors:
+The [10 December 2026 snapshot](snapshots/2026-12-10/) contains results from one run, identified by [workflow run 48609028987](https://github.com/justmaaarco/postquantumtest/actions/runs/48609028987). The four list files document historical selection. **They provide no permission to contact the listed services.**
 
-| Sector List | Count | Scope |
-|---|---|---|
-| [`us-states.txt`](us-states.txt) | 50 | Primary web portals of all 50 U.S. states |
-| [`us-federal.txt`](us-federal.txt) | 35 | Core U.S. federal executive and agency `.gov` portals |
-| [`us-banks.txt`](us-banks.txt) | 35 | Major U.S. banks and federal credit unions |
-| [`us-healthcare.txt`](us-healthcare.txt) | 35 | Major U.S. health systems and insurers |
+| Selected group | Targets | Reachable | Hybrid in the mixed Go profile |
+|---|---:|---:|---:|
+| State portals | 50 | 49 | 32 |
+| Federal portals | 35 | 35 | 31 |
+| Banks and credit unions | 35 | 35 | 31 |
+| Health systems and insurers | 35 | 34 | 26 |
+| **Total** | **155** | **153** | **120** |
 
-## Standards & Policy Context
+The four raw JSON reports record CLI version 0.1.1, Go 1.27.5, [methodology v1.1](../../METHODOLOGY.md) and the supplied label `github-us`. The source commit was `4b3fd93`. The complete archived files appear in `ae07bbb`. The label alone cannot verify the runner’s physical location.
 
-NIST IR 8547 identifies TLS as an early post-quantum cryptography migration priority due to "harvest now, decrypt later" exposure, and RFC 10024 defines hybrid ML-KEM key exchange groups for TLS 1.3. These lists measure operational adoption and configuration gaps across U.S. infrastructure; inclusion or exclusion does not imply endorsement by NIST, CISA, or any listed organization.
+The 153 reachable records include 22 classified as `legacy_tls` and one separately classified fallback that also used TLS 1.2. Historical wording about middleboxes reflects a classifier label. The data do not identify a cause, measure actual browser traffic or establish organization-wide adoption.
 
-## Running Locally (Same-Domain Redirects + U.S. Vantage)
+## Verify the files offline
 
-Use `-L` (`--follow-redirects`) so apex domains that redirect to `www.` are measured at their visitor-facing TLS host:
-
-```bash
-postquantumtestio scan -L -f benchmarks/us/us-states.txt \
-  --vantage local-us \
-  --json-out out/us-states.json \
-  --cbom-out out/us-states.cbom.json \
-  --md-out out/us-states.md \
-  --html-out out/us-states.html
-```
-
-## Comparing Monthly Snapshots
-
-Compare two dated runs and generate a SHA-256-verified remediation bundle:
+From the repository root, check the 20 archived files against the included manifest on a system with GNU Coreutils.
 
 ```bash
-postquantumtestio diff prev/us-states.json curr/us-states.json \
-  --evidence-dir out/us-states-diff/
+(cd benchmarks/us/snapshots/2026-12-10 && sha256sum -c SHA256SUMS.txt)
 ```
 
-## Automated U.S. Vantage Runs
-
-The [`.github/workflows/us-benchmark.yml`](../../.github/workflows/us-benchmark.yml) workflow runs on U.S.-hosted `ubuntu-latest` runners on the 1st of each month (and via manual `workflow_dispatch`), uploading signed JSON, CBOM, Markdown, HTML, and `SHA256SUMS.txt` artifacts.
-
-## Published Snapshots
-
-- **[`snapshots/2026-12-10/`](snapshots/2026-12-10/README.md)** — Initial `github-us` baseline across all four U.S. sectors (workflow run `48609028987`, verbatim outputs + `SHA256SUMS.txt`).
+The [workflow](../../.github/workflows/us-benchmark.yml) checks the archive and synthetic cases on manual dispatch and selected pull requests. It does not schedule new measurements. For evaluation with existing authorized records, see the [research guide](../../research/README.md) and [security policy](../../SECURITY.md#responsible-scanning).

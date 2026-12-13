@@ -143,9 +143,9 @@ var executiveHTMLTemplate = template.Must(template.New("executive").Funcs(templa
       <div class="sub">{{.Report.Summary.PQCReady}} default &middot; {{.Report.Summary.PQCForced}} forced-only</div>
     </div>
     <div class="kpi">
-      <div class="label">Middlebox Intolerance</div>
+      <div class="label">Mixed offer failed, fallback succeeded</div>
       <div class="value">{{.Report.Summary.HybridIntolerant}}</div>
-      <div class="sub">{{.Report.Summary.MiddleboxTimeouts}} timeout/blackhole &middot; {{.Report.Summary.MiddleboxResets}} RST/EOF &middot; {{.Report.Summary.CleanTLSAlerts}} clean alert</div>
+      <div class="sub">{{.Report.Summary.MiddleboxTimeouts}} timeout &middot; {{.Report.Summary.MiddleboxResets}} RST/EOF &middot; {{.Report.Summary.CleanTLSAlerts}} clean alert</div>
     </div>
     <div class="kpi">
       <div class="label">Certificate Hygiene</div>
@@ -211,7 +211,7 @@ var executiveHTMLTemplate = template.Must(template.New("executive").Funcs(templa
   <section>
     <h2>Recommended 30 / 60 / 90-Day Migration Roadmap</h2>
     <ol class="roadmap">
-      <li><strong>Immediate (0&ndash;30 days):</strong> Renew expired or invalid TLS certificates, retire TLS 1.0/1.1, and remediate firewalls or load balancers exhibiting ~1.2 KB hybrid <code>ClientHello</code> blackholing or TCP resets.</li>
+      <li><strong>Immediate (0&ndash;30 days):</strong> Renew expired or invalid TLS certificates, retire TLS 1.0/1.1, and compare observed handshake failures with service logs before assigning a cause.</li>
       <li><strong>Short-term (30&ndash;60 days):</strong> Upgrade TLS 1.2-only services to TLS 1.3 and enable <code>X25519MLKEM768</code> hybrid key exchange on public ingress, APIs, and CDNs to close Harvest-Now-Decrypt-Later (HNDL) exposure.</li>
       <li><strong>Ongoing (60&ndash;90+ days):</strong> Export and maintain a living CycloneDX 1.6 Cryptographic Bill of Materials (CBOM) aligned with NIST IR 8547, NIST SP 800-52r2, CNSA 2.0, and RFC 10024, and monitor endpoints for regressions.</li>
     </ol>

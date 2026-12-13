@@ -1,0 +1,234 @@
+{
+  "schema_version": "1.1.0",
+  "methodology_version": "1.1",
+  "tool_name": "synthetic-fixture",
+  "tool_version": "2",
+  "go_version": "simulated",
+  "vantage": "synthetic-lab",
+  "offered_pqc_groups": [
+    "X25519MLKEM768"
+  ],
+  "started_at": "2000-01-02T12:00:00Z",
+  "completed_at": "2000-01-02T12:00:00Z",
+  "results": [
+    {
+      "input": "case01.test",
+      "host": "case01.test",
+      "port": "443",
+      "address": "case01.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "pqc_ready",
+      "grade": "A",
+      "pqc_ready": true,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519MLKEM768",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    },
+    {
+      "input": "case02.test",
+      "host": "case02.test",
+      "port": "443",
+      "address": "case02.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "pqc_ready",
+      "grade": "A",
+      "pqc_ready": true,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519MLKEM768",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    },
+    {
+      "input": "case03.test",
+      "host": "case03.test",
+      "port": "443",
+      "address": "case03.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "pqc_ready",
+      "grade": "A",
+      "pqc_ready": true,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519MLKEM768",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    },
+    {
+      "input": "case04.test",
+      "host": "case04.test",
+      "port": "443",
+      "address": "case04.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "unreachable",
+      "grade": "N/A",
+      "pqc_ready": false
+    },
+    {
+      "input": "case05.test",
+      "host": "case05.test",
+      "port": "443",
+      "address": "case05.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "classical_only",
+      "grade": "B",
+      "pqc_ready": false,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    },
+    {
+      "input": "case06.test",
+      "host": "case06.test",
+      "port": "443",
+      "address": "case06.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "pqc_ready",
+      "grade": "A",
+      "pqc_ready": true,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519MLKEM768",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    },
+    {
+      "input": "case07.test",
+      "host": "case07.test",
+      "port": "443",
+      "address": "case07.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "classical_only",
+      "grade": "B",
+      "pqc_ready": false,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    },
+    {
+      "input": "case08.test",
+      "host": "case08.test",
+      "port": "443",
+      "address": "case08.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "pqc_ready",
+      "grade": "A",
+      "pqc_ready": true,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519MLKEM768",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    },
+    {
+      "input": "case09.test",
+      "host": "case09.test",
+      "port": "443",
+      "address": "case09.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "pqc_ready",
+      "grade": "A",
+      "pqc_ready": true,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519MLKEM768",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    },
+    {
+      "input": "case10.test",
+      "host": "case10.test",
+      "port": "443",
+      "address": "case10.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "pqc_ready",
+      "grade": "A",
+      "pqc_ready": true,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519MLKEM768",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    },
+    {
+      "input": "case11.test",
+      "host": "case11.test",
+      "port": "443",
+      "address": "case11.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "pqc_ready",
+      "grade": "A",
+      "pqc_ready": true,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519MLKEM768",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    },
+    {
+      "input": "case12.test",
+      "host": "case12.test",
+      "port": "443",
+      "address": "case12.test:443",
+      "scanned_at": "2000-01-02T12:00:00Z",
+      "status": "classical_only",
+      "grade": "B",
+      "pqc_ready": false,
+      "tls_version": "TLS 1.3",
+      "key_exchange": "X25519",
+      "browser_probe": {
+        "succeeded": true
+      },
+      "certificate": {
+        "chain_valid": true,
+        "is_expired": false
+      }
+    }
+  ]
+}

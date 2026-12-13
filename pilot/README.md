@@ -1,33 +1,11 @@
-# U.S. Operator Post-Quantum TLS Pilot Program
+# Offline TLS migration review
 
-`postquantumtestio` offers a free, permission-first, non-invasive TLS readiness and remediation verification pilot for U.S. organizations preparing for **NIST IR 8547**, **CNSA 2.0**, and browser hybrid ML-KEM adoption (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`).
+Could an engineering team have reached the same decision using its existing TLS records? This proposed pilot invites U.S. university IT and financial infrastructure teams to review one completed cloud-service change. A disagreement, a reversal or insufficient evidence is just as useful as agreement.
 
-Eligible participants include U.S. state and local agencies, regional banks and credit unions, healthcare systems, universities, and critical-infrastructure operators.
+1. **Agree on scope.** Use the [scope form](SCOPE-TEMPLATE.md) to define the permitted records, reviewer, retention and sharing choices. Keep raw records on the operator’s systems. The pilot does not require access to infrastructure or live connections.
+2. **Compare independently.** Use the [research guide](../research/README.md) and [protocol](../research/PROTOCOL.md). Keep the original decision and outcome evidence separate until the tool’s result is recorded. Flag missing observations, differing client profiles or changed service identity.
+3. **Document the outcome.** Record what was observed, whether it persisted at 7 and 30 days, and what independent record establishes attribution, if any. Use the [review form](REMEDIATION-CONFIRMATION-TEMPLATE.md) for a factual account. The operator owns every operational decision.
 
----
+Agreement with a historical ticket cannot show that the tool influenced that decision. Document any later operational use separately. Participation, attribution and publication are separate choices.
 
-## What the Pilot Delivers
-
-1. **Written Non-Invasive Scope Agreement ([`SCOPE-TEMPLATE.md`](SCOPE-TEMPLATE.md)):**
-   - Only explicitly authorized public TLS hostnames and ports are tested.
-   - Standard TLS handshakes and X.509 certificate chain reads only — **no credentials, no HTTP application requests, no fuzzing, and no exploit traffic**.
-2. **Baseline Assessment Package:**
-   - Machine-readable JSON report + **CycloneDX 1.6 CBOM** (`nistQuantumSecurityLevel`)
-   - Executive Markdown & print-to-PDF HTML report
-   - Diagnostic separation of:
-     - `pqc_ready` (hybrid ML-KEM negotiated by default)
-     - `pqc_forced` (server supports ML-KEM only when classical curves are omitted — often a 1-line group-priority fix)
-     - `intolerant` (~1.2 KB hybrid `ClientHello` middlebox timeout or TCP reset)
-     - `classical_only` and `legacy_tls` (`TLS 1.0–1.2`)
-3. **Post-Fix Verification Diff & Evidence Bundle:**
-   - Once your team applies any configuration change (or records an internal risk decision), we re-run the exact same probe set and generate a **`postquantumtestio diff`** verification bundle (`diff.html`, `diff.md`, `diff.json`, verbatim `baseline.json` / `current.json`, and `SHA256SUMS.txt`).
-4. **Zero Obligation & Optional Anonymity:**
-   - There is no fee and no commercial lock-in. Results remain confidential unless you explicitly choose to share a written remediation confirmation ([`REMEDIATION-CONFIRMATION-TEMPLATE.md`](REMEDIATION-CONFIRMATION-TEMPLATE.md)) or permit anonymized inclusion in aggregate sector trends.
-
----
-
-## How to Participate
-
-1. Complete [`SCOPE-TEMPLATE.md`](SCOPE-TEMPLATE.md) for the hostnames you own or are authorized to assess.
-2. Send it to `hello@postquantumtest.io` (or run `postquantumtestio` locally yourself and share the feedback template).
-3. Review the findings with your infrastructure team; if you remediate an endpoint or middlebox issue, request a verification re-scan to generate your before/after SHA-256 evidence bundle.
+For a preliminary discussion, contact [hello@postquantumtest.io](mailto:hello@postquantumtest.io) without sending private data. Keep tickets, target lists, raw reports, credentials and service identifiers out of public issues. See the [security policy](../SECURITY.md).
