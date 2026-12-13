@@ -3,7 +3,7 @@
 - **Date (UTC):** `2026-12-10`
 - **Vantage:** `github-us` (GitHub Actions `ubuntu-latest` U.S. runner)
 - **Source Commit:** `4b3fd93`
-- **Workflow Run:** https://github.com/justmaaarco/postquantumtestio/actions/runs/48609028987
+- **Workflow Run:** https://github.com/justmaaarco/postquantumtest/actions/runs/48609028987
 - **Flags:** `postquantumtestio scan -L --vantage github-us`
 - **Methodology:** v1.1 ([`METHODOLOGY.md`](../../../../METHODOLOGY.md))
 

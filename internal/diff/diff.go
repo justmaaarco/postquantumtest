@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/justmaaarco/postquantumtestio/internal/scanner"
+	"github.com/justmaaarco/postquantumtest/internal/scanner"
 )
 
 // SchemaVersion identifies the diff JSON output format version.

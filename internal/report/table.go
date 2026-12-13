@@ -6,7 +6,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/justmaaarco/postquantumtestio/internal/scanner"
+	"github.com/justmaaarco/postquantumtest/internal/scanner"
 )
 
 const (

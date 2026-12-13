@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/justmaaarco/postquantumtestio/security/advisories/new
+    url: https://github.com/justmaaarco/postquantumtest/security/advisories/new
     about: Please report vulnerabilities in postquantumtestio privately, not as a public issue.
   - name: Hosted scans and full reports
     url: https://postquantumtest.io

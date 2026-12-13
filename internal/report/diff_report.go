@@ -13,8 +13,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/justmaaarco/postquantumtestio/internal/diff"
-	"github.com/justmaaarco/postquantumtestio/internal/scanner"
+	"github.com/justmaaarco/postquantumtest/internal/diff"
+	"github.com/justmaaarco/postquantumtest/internal/scanner"
 )
 
 // WriteDiffTable writes a terminal summary of before/after endpoint changes.

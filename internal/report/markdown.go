@@ -5,7 +5,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/justmaaarco/postquantumtestio/internal/scanner"
+	"github.com/justmaaarco/postquantumtest/internal/scanner"
 )
 
 // WriteMarkdown renders an executive Post-Quantum Readiness Assessment in Markdown.

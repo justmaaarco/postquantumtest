@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/justmaaarco/postquantumtestio/internal/scanner"
+	"github.com/justmaaarco/postquantumtest/internal/scanner"
 )
 
 func makeReport(ts time.Time, results []scanner.EndpointResult) *scanner.ScanReport {

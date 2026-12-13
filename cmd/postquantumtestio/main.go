@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/justmaaarco/postquantumtestio/internal/diff"
-	"github.com/justmaaarco/postquantumtestio/internal/report"
-	"github.com/justmaaarco/postquantumtestio/internal/scanner"
+	"github.com/justmaaarco/postquantumtest/internal/diff"
+	"github.com/justmaaarco/postquantumtest/internal/report"
+	"github.com/justmaaarco/postquantumtest/internal/scanner"
 )
 
 const toolName = "postquantumtestio"

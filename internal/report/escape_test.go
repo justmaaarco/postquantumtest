@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/justmaaarco/postquantumtestio/internal/scanner"
+	"github.com/justmaaarco/postquantumtest/internal/scanner"
 )
 
 // A scanned server controls certificate names, which Go copies into X.509

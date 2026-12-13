@@ -7,7 +7,7 @@ type: software
 authors:
   - family-names: "Di Rosa"
     given-names: "Marco"
-repository-code: "https://github.com/justmaaarco/postquantumtestio"
+repository-code: "https://github.com/justmaaarco/postquantumtest"
 url: "https://postquantumtest.io"
 license: "Apache-2.0"
 keywords:

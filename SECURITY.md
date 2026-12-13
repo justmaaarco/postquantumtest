@@ -17,7 +17,7 @@ If you find a security vulnerability in `postquantumtestio` itself (for example,
 
 Report it privately instead:
 
-- **Preferred:** [open a private security advisory](https://github.com/justmaaarco/postquantumtestio/security/advisories/new) on this repository.
+- **Preferred:** [open a private security advisory](https://github.com/justmaaarco/postquantumtest/security/advisories/new) on this repository.
 - **Email:** hello@postquantumtest.io with "Security" in the subject line.
 
 Please include:
@@ -31,10 +31,23 @@ We aim to acknowledge reports within 48 hours and to agree on a disclosure date 
 
 ## Verifying Release Binaries
 
-Each release includes `checksums.txt`. Releases from v0.1.1 onward also carry a signed [build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) that proves an archive was built by this repository's release workflow:
+Each release includes `checksums.txt`. Starting with v0.1.1, archives also carry a signed [build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations). Set `FILE` to the downloaded archive path.
+
+For **v0.2.0**, verify the original signing workflow, tag, and commit with the [GitHub CLI](https://cli.github.com/). The workflow identity below records the repository name at build time.
 
 ```bash
-gh attestation verify postquantumtestio_<version>_<os>_<arch>.tar.gz --repo justmaaarco/postquantumtestio
+gh attestation verify "$FILE" --owner justmaaarco \
+  --signer-workflow justmaaarco/postquantumtestio/.github/workflows/release.yml \
+  --source-ref refs/tags/v0.2.0 \
+  --source-digest 26233e0a385a87383c0684fb13529452e7d934d0
+```
+
+For **v0.1.1**, use the same command with `refs/tags/v0.1.1` and commit `169274adb63f42d22e28f28a315f3e8256b38ddd`.
+
+For releases built **after the rename**, use the current repository name.
+
+```bash
+gh attestation verify "$FILE" --repo justmaaarco/postquantumtest
 ```
 
 ## Responsible Scanning

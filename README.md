@@ -1,4 +1,4 @@
-# postquantumtestio
+# Post-Quantum Test CLI
 
 **Preference-aware Post-Quantum Cryptography (PQC) & TLS readiness measurement CLI with CycloneDX 1.6 CBOM generation, middlebox intolerance diagnostics, and SHA-256-verified remediation diffing.**
 
@@ -22,7 +22,7 @@ Even though large-scale quantum computers do not exist yet, attackers can **copy
 
 ### Snapshot: First U.S. Infrastructure Benchmark (10 Dec 2026)
 
-Measured from U.S.-hosted runners (`github-us`, [workflow run `48609028987`](https://github.com/justmaaarco/postquantumtestio/actions/runs/48609028987)) using [`benchmarks/us/`](benchmarks/us/README.md):
+Measured from U.S.-hosted runners (`github-us`, [workflow run `48609028987`](https://github.com/justmaaarco/postquantumtest/actions/runs/48609028987)) using [`benchmarks/us/`](benchmarks/us/README.md):
 
 [Read and cite the U.S. benchmark on Post-Quantum Test](https://postquantumtest.io/study/us) for sector denominators, measurement notes, and versioned JSON, CBOM, and checksum downloads.
 
@@ -69,9 +69,15 @@ For a single endpoint, the [OpenSSL walkthrough](https://postquantumtest.io/lear
 
 ## Installation
 
+The repository is now [`justmaaarco/postquantumtest`](https://github.com/justmaaarco/postquantumtest). The command and release archives still use `postquantumtestio`. If you cloned the CLI before the rename, update its remote before pulling or pushing.
+
+```bash
+git remote set-url origin https://github.com/justmaaarco/postquantumtest.git
+```
+
 ### Prebuilt Binaries (macOS, Linux, Windows)
 
-Download the archive for your OS and architecture from **[GitHub Releases](https://github.com/justmaaarco/postquantumtestio/releases/latest)** (`darwin_arm64`, `darwin_amd64`, `linux_amd64`, `linux_arm64`, `windows_amd64`, `windows_arm64`) and check it against `checksums.txt` before running it.
+Download the archive for your OS and architecture from **[GitHub Releases](https://github.com/justmaaarco/postquantumtest/releases/latest)** (`darwin_arm64`, `darwin_amd64`, `linux_amd64`, `linux_arm64`, `windows_amd64`, `windows_arm64`) and check it against `checksums.txt` before running it.
 
 **macOS (Apple Silicon / Intel) & Linux:**
 
@@ -79,7 +85,7 @@ Download the archive for your OS and architecture from **[GitHub Releases](https
 VERSION=0.2.0          # the latest version on the Releases page
 OS=darwin ARCH=arm64   # OS: darwin or linux; ARCH: arm64 or amd64
 FILE="postquantumtestio_${VERSION}_${OS}_${ARCH}.tar.gz"
-BASE="https://github.com/justmaaarco/postquantumtestio/releases/download/v${VERSION}"
+BASE="https://github.com/justmaaarco/postquantumtest/releases/download/v${VERSION}"
 
 curl -sSfLO "$BASE/$FILE"
 curl -sSfLO "$BASE/checksums.txt"
@@ -92,27 +98,23 @@ postquantumtestio version
 
 **Windows (PowerShell):** download the `.zip` and `checksums.txt`, then compare the output of `(Get-FileHash .\postquantumtestio_<version>_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()` with the matching line in `checksums.txt`.
 
-**Verify the build origin (optional, v0.1.1 and later):** every release archive carries a signed build provenance attestation. With the [GitHub CLI](https://cli.github.com/):
-
-```bash
-gh attestation verify "$FILE" --repo justmaaarco/postquantumtestio
-```
+To verify the build origin, follow the [attestation instructions for your release](SECURITY.md#verifying-release-binaries). The signing identity changed with the repository name.
 
 > **macOS note:** If Gatekeeper warns on an unsigned binary downloaded via browser, run `xattr -d com.apple.quarantine /usr/local/bin/postquantumtestio`.
 
 ### Install via Go (macOS, Linux, Windows)
 
-Requires **Go 1.26+**.
+Requires **Go 1.26+**. Use `@main` until the first release with the new module path. Tags through v0.2.0 declare the previous path.
 
 ```bash
-go install github.com/justmaaarco/postquantumtestio/cmd/postquantumtestio@latest
+go install github.com/justmaaarco/postquantumtest/cmd/postquantumtestio@main
 ```
 
 ### Build from Source / Cross-Compile All Platforms
 
 ```bash
-git clone https://github.com/justmaaarco/postquantumtestio.git
-cd postquantumtestio
+git clone https://github.com/justmaaarco/postquantumtest.git
+cd postquantumtest
 go build -o postquantumtestio ./cmd/postquantumtestio
 
 # Cross-compile macOS, Linux, and Windows release archives into dist/

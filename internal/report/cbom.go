@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/justmaaarco/postquantumtestio/internal/scanner"
+	"github.com/justmaaarco/postquantumtest/internal/scanner"
 )
 
 // CycloneDX 1.6 CBOM (Cryptographic Bill of Materials) structures.

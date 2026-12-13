@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- The CLI repository and Go module moved to `github.com/justmaaarco/postquantumtest`. The executable remains `postquantumtestio`. See [installation](README.md#installation) for the new Git remote and Go install command.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
@@ -50,7 +54,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Initial release: two-handshake PQC cascade (`X25519MLKEM768`, then classical fallback), middlebox intolerance detection, X.509 inspection, and table, JSON, CycloneDX 1.6 CBOM, Markdown and HTML reports.
 
-[Unreleased]: https://github.com/justmaaarco/postquantumtestio/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/justmaaarco/postquantumtestio/compare/v0.1.1...v0.2.0
-[0.1.1]: https://github.com/justmaaarco/postquantumtestio/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/justmaaarco/postquantumtestio/releases/tag/v0.1.0
+[Unreleased]: https://github.com/justmaaarco/postquantumtest/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/justmaaarco/postquantumtest/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/justmaaarco/postquantumtest/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/justmaaarco/postquantumtest/releases/tag/v0.1.0
