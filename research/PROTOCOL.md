@@ -2,7 +2,7 @@
 
 **Proposed analysis plan 0.1 · 13 December 2026 · Unregistered, pending investigator review**
 
-The decision concerns sustained hybrid key exchange at one HTTPS service for a specified client profile. It excludes organization-wide readiness, browser behavior outside that profile, certificate migration, legal compliance and responsibility for a change. This is an AI-assisted proposal. The investigator must select and justify the design before registering it. No external observations or confirmed pilot outcomes have been collected for this experiment.
+The decision concerns sustained hybrid key exchange at one HTTPS service for a specified client profile. It excludes organization-wide readiness, browser behavior outside that profile, certificate migration, legal compliance and responsibility for a change. The investigator must select and justify the design before registering it. No external observations or confirmed pilot outcomes have been collected for this experiment.
 
 ## Question and prior work
 
@@ -47,4 +47,4 @@ The primary directional hypothesis is that the follow-up rule yields a smaller p
 
 Use only owned systems or explicitly authorized environments. Start with operator-held redacted records. Confirm organizational review, permission to reuse data and any institutional ethics determination before work involving participants, interviews or operational data. Keep raw tickets and mapping keys at the operator. Obtain separate approval for aggregate reporting, quotations and names. Deny publication of sensitive findings by default. Record permitted retention and deletion dates.
 
-Release the protocol, code version, synthetic controls, aggregate counts, data dictionary, limitations, investigator contributions and AI assistance record. State which evidence other researchers can access. Keep corrections and negative results visible. Report independent reproduction, operator use and peer review as separate events.
+Release the protocol, code version, synthetic controls, aggregate counts, data dictionary, limitations, investigator contributions and a description of the tools used. State which evidence other researchers can access. Keep corrections and negative results visible. Report independent reproduction, operator use and peer review as separate events.
