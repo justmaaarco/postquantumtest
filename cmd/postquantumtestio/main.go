@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -21,10 +22,17 @@ import (
 
 const toolName = "postquantumtestio"
 
-// toolVersion can be overridden at build time via -ldflags "-X main.toolVersion=v0.2.0".
-var toolVersion = "0.3.0-dev"
+// devVersion marks a build without a release version set by the linker.
+const devVersion = "dev"
+
+// toolVersion is set for release binaries via -ldflags "-X main.toolVersion=0.3.0".
+var toolVersion = devVersion
 
 func main() {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		toolVersion = resolveVersion(toolVersion, info.Main.Version)
+	}
+
 	if len(os.Args) < 2 {
 		printUsage(os.Stderr)
 		os.Exit(2)
@@ -50,6 +58,15 @@ func main() {
 		printUsage(os.Stderr)
 		os.Exit(2)
 	}
+}
+
+// resolveVersion lets "go install ...@v0.3.0" report the same version as the 0.3.0 release binary.
+// Reports record it, and diff and verify only compare reports from the same version.
+func resolveVersion(linked, module string) string {
+	if linked != devVersion || module == "" || module == "(devel)" {
+		return linked
+	}
+	return strings.TrimPrefix(module, "v")
 }
 
 func printUsage(w io.Writer) {

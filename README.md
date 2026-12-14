@@ -44,7 +44,7 @@ Download the archive for your OS and architecture from **[GitHub Releases](https
 **macOS (Apple Silicon / Intel) & Linux:**
 
 ```bash
-VERSION=0.2.0          # the latest version on the Releases page
+VERSION=0.3.0          # the latest version on the Releases page
 OS=darwin ARCH=arm64   # OS: darwin or linux; ARCH: arm64 or amd64
 FILE="postquantumtestio_${VERSION}_${OS}_${ARCH}.tar.gz"
 BASE="https://github.com/justmaaarco/postquantumtest/releases/download/v${VERSION}"
@@ -66,10 +66,10 @@ To verify the build origin, follow the [attestation instructions for your releas
 
 ### Install via Go (macOS, Linux, Windows)
 
-Requires **Go 1.26+**. Use `@main` until the first release with the new module path. Tags through v0.2.0 declare the previous path.
+Requires **Go 1.26+**. Tags through v0.2.0 declare the previous module path, so use v0.3.0 or later.
 
 ```bash
-go install github.com/justmaaarco/postquantumtest/cmd/postquantumtestio@main
+go install github.com/justmaaarco/postquantumtest/cmd/postquantumtestio@latest
 ```
 
 ### Build from Source / Cross-Compile All Platforms
@@ -81,7 +81,7 @@ go build -o postquantumtestio ./cmd/postquantumtestio
 
 # Cross-compile macOS, Linux, and Windows release archives into dist/
 make build-all                         # macOS / Linux
-.\scripts\build-all.ps1 -Version 0.2.0 # Windows PowerShell
+.\scripts\build-all.ps1 -Version 0.3.0 # Windows PowerShell
 ```
 
 ---
@@ -94,7 +94,7 @@ From the repository root, compare an archived report with itself. This exercises
 postquantumtestio diff benchmarks/us/snapshots/2026-12-10/us-states.json benchmarks/us/snapshots/2026-12-10/us-states.json
 ```
 
-Expect no hybrid upgrades or regressions. With [unreleased diff schema 1.1.0](CHANGELOG.md#unreleased), the unreachable record stays `unknown` even when compared with itself. Release v0.2.0 predates this treatment of missing and incompatible observations.
+Expect no hybrid upgrades or regressions. Since [v0.3.0](CHANGELOG.md), the unreachable record stays `unknown` even when compared with itself.
 
 With two authorized local reports, export a comparison and its input checksums.
 
