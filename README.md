@@ -1,6 +1,27 @@
 # Post-Quantum Test CLI
 
-**Measure TLS key exchange on authorized services and compare existing JSON reports offline.** `postquantumtestio` records what a Go client negotiated, inspects certificates and exports CycloneDX 1.6 cryptographic bills of materials (CBOMs). It uses the Go standard library.
+**Check whether a TLS server negotiates post-quantum key exchange (ML-KEM) with a Go client, and keep the evidence.** One Go binary, standard library only.
+
+```console
+$ go install github.com/justmaaarco/postquantumtest/cmd/postquantumtestio@latest
+$ postquantumtestio scan postquantumtest.io
+
+TARGET                  GRADE  STATUS     TLS      KEY EXCHANGE    PQC PROBE  CERT
+------                  -----  ------     ---      ------------    ---------  ----
+postquantumtest.io:443  A      pqc_ready  TLS 1.3  X25519MLKEM768  ok (31ms)  ECDSA (P-384) 384b, 84d left
+```
+
+| You want to | Run |
+|---|---|
+| Check servers you run | `postquantumtestio scan -f hosts.txt` |
+| Add the result to a cryptographic inventory | `postquantumtestio scan --cbom-out cbom.json example.com` (CycloneDX 1.6) |
+| Show what changed after a fix | `postquantumtestio diff before.json after.json` |
+
+Timings, certificate details and grades vary by run. The status describes what this Go client observed: `pqc_ready` means the server chose a hybrid group from a mixed offer, and `pqc_forced` means it chose a classical one but accepted a hybrid-only retry. A browser or another network can get a different result.
+
+Only scan servers you own or have permission to test. Our own site, `postquantumtest.io`, is fine to try.
+
+Prefer a browser? [postquantumtest.io](https://postquantumtest.io) runs a related check. Its [December 2026 study](https://postquantumtest.io/study) covers 873 sites, measured with the website's own scanner rather than this CLI.
 
 [Quick start](#quick-start) · [Measurement methodology](METHODOLOGY.md) · [Offline research guide](research/README.md) · [Study protocol](research/PROTOCOL.md) · [Companion website](https://postquantumtest.io)
 
@@ -44,7 +65,7 @@ Download the archive for your OS and architecture from **[GitHub Releases](https
 **macOS (Apple Silicon / Intel) & Linux:**
 
 ```bash
-VERSION=0.3.0          # the latest version on the Releases page
+VERSION=0.3.1          # the latest version on the Releases page
 OS=darwin ARCH=arm64   # OS: darwin or linux; ARCH: arm64 or amd64
 FILE="postquantumtestio_${VERSION}_${OS}_${ARCH}.tar.gz"
 BASE="https://github.com/justmaaarco/postquantumtest/releases/download/v${VERSION}"
@@ -81,7 +102,7 @@ go build -o postquantumtestio ./cmd/postquantumtestio
 
 # Cross-compile macOS, Linux, and Windows release archives into dist/
 make build-all                         # macOS / Linux
-.\scripts\build-all.ps1 -Version 0.3.0 # Windows PowerShell
+.\scripts\build-all.ps1 -Version 0.3.1 # Windows PowerShell
 ```
 
 ---

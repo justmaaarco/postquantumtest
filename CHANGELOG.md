@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-14
+
+### Fixed
+
+- `scan`, `diff` and `verify` now accept flags after the other arguments. `scan example.com --quiet` used to treat `--quiet` as a second target and try to connect to it. Put `--` before an argument that starts with a hyphen.
+
+### Changed
+
+- The README opens with the install command, a real scan and the main uses.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
@@ -21,8 +31,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - `go install github.com/justmaaarco/postquantumtest/cmd/postquantumtestio@latest` works again. v0.2.0 was the latest tag, and it declared the module's old path.
-- CBOM exports now validate against the CycloneDX 1.6 schema. Every export with a certificate had a `certificateState` field, which 1.6 does not define, and a `signatureAlgorithmRef` that named an algorithm instead of referring to a component. Both values are now component properties: `postquantumtestio:certificate_state` and `postquantumtestio:signature_algorithm`. The archived December 10 CBOM files keep the old fields.
-- A copy installed with `go install` now reports its release version instead of a development version, so its reports can be compared with reports from the release binaries.
+- CBOM exports now validate against the CycloneDX 1.6 schema. Every export with a certificate had a `certificateState` field, which 1.6 does not define, and a `signatureAlgorithmRef` that named an algorithm instead of referring to a component. Both values are now component properties: `postquantumtestio:certificate_state` and `postquantumtestio:signature_algorithm`. Anything that reads the two old fields needs to change. CBOM files from v0.2.0 and earlier, including the archived December 10 set, keep them.
+- A copy installed with `go install` now reports its release version instead of a development version. Its reports can be compared with reports from a release binary built with the same Go version.
 - `diff` now marks matched endpoints as `unknown` when either observation is unreachable, missing a status or unrecognized, when a mixed offer failed or service identity is ambiguous, or when the snapshots differ in schema, vantage, methodology, scanner, Go version or ordered PQC groups. These pairs cannot count as upgrades, regressions, fixes or unchanged results.
 - Diff JSON 1.1.0 adds `summary.unknown` and `comparison_note`. Aggregate score and percentage deltas are `null` unless the same nonempty endpoint set is comparable. Human-readable reports describe observed improvements. The legacy JSON label `remediated` conveys no causal attribution.
 
@@ -72,7 +82,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Initial release: two-handshake PQC cascade (`X25519MLKEM768`, then classical fallback), middlebox intolerance detection, X.509 inspection, and table, JSON, CycloneDX 1.6 CBOM, Markdown and HTML reports.
 
-[Unreleased]: https://github.com/justmaaarco/postquantumtest/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/justmaaarco/postquantumtest/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/justmaaarco/postquantumtest/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/justmaaarco/postquantumtest/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/justmaaarco/postquantumtest/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/justmaaarco/postquantumtest/compare/v0.1.0...v0.1.1

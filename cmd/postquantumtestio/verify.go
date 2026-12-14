@@ -23,18 +23,19 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Offline only. Supply chronological reports, including day 7-10 and day 30-35 after NEXT. See research/README.md.")
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	rest, err := parseArgs(fs, args)
+	if err != nil {
 		if err == flag.ErrHelp {
 			return 0
 		}
 		return 2
 	}
-	if fs.NArg() < 2 || (*format != "text" && *format != "json") {
+	if len(rest) < 2 || (*format != "text" && *format != "json") {
 		fs.Usage()
 		return 2
 	}
-	inputs := make([]verify.Snapshot, 0, fs.NArg())
-	for _, path := range fs.Args() {
+	inputs := make([]verify.Snapshot, 0, len(rest))
+	for _, path := range rest {
 		r, digest, err := diff.LoadReport(path)
 		if err != nil {
 			fmt.Fprintln(stderr, err)

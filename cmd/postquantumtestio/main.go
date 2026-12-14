@@ -69,6 +69,26 @@ func resolveVersion(linked, module string) string {
 	return strings.TrimPrefix(module, "v")
 }
 
+// parseArgs parses flags before, between and after the other arguments, and returns those arguments.
+// The flag package stops at the first one, so "scan example.com --quiet" would scan a host named "--quiet".
+// Everything after "--" is taken as it is.
+func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
+	var rest []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		if fs.NArg() == 0 {
+			return rest, nil
+		}
+		if parsed := len(args) - fs.NArg(); parsed > 0 && args[parsed-1] == "--" {
+			return append(rest, fs.Args()...), nil
+		}
+		rest = append(rest, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+}
+
 func printUsage(w io.Writer) {
 	fmt.Fprintf(w, `postquantumtestio %s — Post-Quantum Cryptography (PQC) & TLS Readiness Scanner
 Website: https://postquantumtest.io
@@ -172,11 +192,12 @@ func runScan(args []string) int {
 	fs.BoolVar(&noColor, "no-color", false, "Disable ANSI color output")
 	fs.BoolVar(&quiet, "quiet", false, "Suppress progress output")
 
-	if err := fs.Parse(args); err != nil {
+	rest, err := parseArgs(fs, args)
+	if err != nil {
 		return 2
 	}
 
-	targets, err := collectTargets(filePath, fs.Args())
+	targets, err := collectTargets(filePath, rest)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error loading targets: %v\n", err)
 		return 1
@@ -370,16 +391,17 @@ func runDiff(args []string) int {
 	fs.BoolVar(&noColor, "no-color", false, "Disable ANSI color output")
 	fs.BoolVar(&quiet, "quiet", false, "Suppress informational stderr output")
 
-	if err := fs.Parse(args); err != nil {
+	rest, err := parseArgs(fs, args)
+	if err != nil {
 		return 2
 	}
-	if fs.NArg() != 2 {
+	if len(rest) != 2 {
 		fmt.Fprintln(os.Stderr, "error: diff requires exactly two positional arguments: <baseline.json> <current.json>")
 		return 2
 	}
 
-	baselinePath := fs.Arg(0)
-	currentPath := fs.Arg(1)
+	baselinePath := rest[0]
+	currentPath := rest[1]
 
 	baseline, baseSHA, err := diff.LoadReport(baselinePath)
 	if err != nil {
