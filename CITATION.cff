@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, methodology, or benchmark datasets, please cite it using these metadata."
 title: "postquantumtestio: Preference-Aware Post-Quantum TLS Readiness Scanner, CycloneDX 1.6 CBOM Generator, and Remediation Diff Engine"
-version: "0.3.0"
+version: "0.3.1"
 date-released: "2026-12-14"
 type: software
 authors:
