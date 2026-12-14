@@ -39,7 +39,7 @@ The CycloneDX 1.6 cryptographic bill of materials (CBOM) summarizes observed ass
 
 ## Offline report comparison
 
-The [unreleased diff JSON 1.1.0](CHANGELOG.md#unreleased) differs from the v0.2.0 binary. The CLI matches lowercased address, falling back to host and port or input. Duplicate or empty keys yield one unknown per ambiguous key. Changed inputs, report schema differences, recorded mixed-offer failures and fallback-only results also yield unknown. A different final address can produce an added and a removed record.
+The diff JSON schema 1.1.0, introduced in [v0.3.0](CHANGELOG.md), differs from the v0.2.0 binary. The CLI matches lowercased address, falling back to host and port or input. Duplicate or empty keys yield one unknown per ambiguous key. Changed inputs, report schema differences, recorded mixed-offer failures and fallback-only results also yield unknown. A different final address can produce an added and a removed record.
 
 - An unreachable, unrecognized or missing status on a matched pair yields `unknown`. Differences in vantage, scanner name or version, Go version, methodology or ordered hybrid groups also yield `unknown`. These pairs are excluded from improvement and regression counts.
 - If both reports omit the same metadata, the comparison may still run with a warning in `comparison_note`. Confirm comparability separately. The summary includes `unknown`. Aggregate percentage and score deltas are `null` unless the same nonempty set is matched with no unknowns.

@@ -79,14 +79,15 @@ type algorithmProps struct {
 	NistQuantumSecurityLevel int      `json:"nistQuantumSecurityLevel"`
 }
 
+// certificateProps has only fields from the 1.6 schema, which rejects any others. The certificate's
+// state (a 1.7 field) and signature algorithm (1.6 expects a reference to another component, not a
+// name) are written as component properties instead.
 type certificateProps struct {
-	SubjectName        string `json:"subjectName"`
-	IssuerName         string `json:"issuerName"`
-	NotValidBefore     string `json:"notValidBefore"`
-	NotValidAfter      string `json:"notValidAfter"`
-	SignatureAlgorithm string `json:"signatureAlgorithmRef,omitempty"`
-	CertificateFormat  string `json:"certificateFormat"`
-	CertificateState   string `json:"certificateState,omitempty"`
+	SubjectName       string `json:"subjectName"`
+	IssuerName        string `json:"issuerName"`
+	NotValidBefore    string `json:"notValidBefore"`
+	NotValidAfter     string `json:"notValidAfter"`
+	CertificateFormat string `json:"certificateFormat"`
 }
 
 type protocolProps struct {
@@ -179,17 +180,17 @@ func WriteCBOM(w io.Writer, rep *scanner.ScanReport) error {
 				CryptoProperties: &cryptoProps{
 					AssetType: "certificate",
 					CertificateProperties: &certificateProps{
-						SubjectName:        r.Certificate.Subject,
-						IssuerName:         r.Certificate.Issuer,
-						NotValidBefore:     r.Certificate.NotBefore.UTC().Format(time.RFC3339),
-						NotValidAfter:      r.Certificate.NotAfter.UTC().Format(time.RFC3339),
-						SignatureAlgorithm: r.Certificate.SignatureAlgorithm,
-						CertificateFormat:  "X.509",
-						CertificateState:   state,
+						SubjectName:       r.Certificate.Subject,
+						IssuerName:        r.Certificate.Issuer,
+						NotValidBefore:    r.Certificate.NotBefore.UTC().Format(time.RFC3339),
+						NotValidAfter:     r.Certificate.NotAfter.UTC().Format(time.RFC3339),
+						CertificateFormat: "X.509",
 					},
 				},
 				Properties: []cbomProperty{
 					{Name: "postquantumtestio:endpoint", Value: r.Address},
+					{Name: "postquantumtestio:certificate_state", Value: state},
+					{Name: "postquantumtestio:signature_algorithm", Value: r.Certificate.SignatureAlgorithm},
 					{Name: "postquantumtestio:public_key_algorithm", Value: r.Certificate.PublicKeyAlgorithm},
 					{Name: "postquantumtestio:public_key_bits", Value: fmt.Sprintf("%d", r.Certificate.KeySizeBits)},
 					{Name: "postquantumtestio:chain_valid", Value: fmt.Sprintf("%t", r.Certificate.ChainValid)},

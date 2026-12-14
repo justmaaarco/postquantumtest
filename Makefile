@@ -1,4 +1,4 @@
-VERSION ?= 0.1.1
+VERSION ?= 0.3.0
 DIST_DIR ?= dist
 LDFLAGS := -s -w -X main.toolVersion=$(VERSION)
 

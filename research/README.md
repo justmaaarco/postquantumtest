@@ -1,10 +1,10 @@
 # Review migration evidence offline
 
-This development command reads chronological JSON files and makes no network requests. It asks whether one client observed a sustained change for a service. A positive result is a request for human review. The [proposed protocol](PROTOCOL.md) describes a future evaluation. The bundled cases are artificial, available to the developers and ineligible for that evaluation.
+This command reads chronological JSON files and makes no network requests. It asks whether one client observed a sustained change for a service. A positive result is a request for human review. The [proposed protocol](PROTOCOL.md) describes a future evaluation. The bundled cases are artificial, available to the developers and ineligible for that evaluation.
 
 ## Run the examples
 
-Use a local Go 1.26 or newer toolchain from the source root. The command is absent from v0.2.0.
+Use a local Go 1.26 or newer toolchain from the source root. The command needs v0.3.0 or later.
 
 ```text
 go test -count=1 ./internal/diff ./internal/verify ./cmd/postquantumtestio
