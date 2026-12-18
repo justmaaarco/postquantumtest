@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use this software, methodology, or benchmark datasets, please cite it using these metadata."
+message: "If you use version 0.3.1 of the CLI, please cite this software release. See the README for dataset citations."
 title: "postquantumtestio: Preference-Aware Post-Quantum TLS Readiness Scanner, CycloneDX 1.6 CBOM Generator, and Remediation Diff Engine"
 version: "0.3.1"
 date-released: "2026-12-14"
@@ -7,6 +7,8 @@ type: software
 authors:
   - family-names: "Di Rosa"
     given-names: "Marco"
+    orcid: "https://orcid.org/0009-0002-6468-6139"
+doi: "10.5281/zenodo.25377326"
 repository-code: "https://github.com/justmaaarco/postquantumtest"
 url: "https://postquantumtest.io"
 license: "Apache-2.0"

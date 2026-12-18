@@ -23,7 +23,7 @@ Only scan servers you own or have permission to test. Our own site, `postquantum
 
 Prefer a browser? [postquantumtest.io](https://postquantumtest.io) runs a related check. Its [December 2026 study](https://postquantumtest.io/study) covers 873 sites, measured with the website's own scanner rather than this CLI.
 
-[Quick start](#quick-start) · [Measurement methodology](METHODOLOGY.md) · [Offline research guide](research/README.md) · [Study protocol](research/PROTOCOL.md) · [Companion website](https://postquantumtest.io)
+[Quick start](#quick-start) · [Measurement methodology](METHODOLOGY.md) · [Offline research guide](research/README.md) · [Study protocol](research/PROTOCOL.md) · [Companion website](https://postquantumtest.io) · [Cite this work](#research-and-citation)
 
 ## What the result means
 
@@ -193,10 +193,21 @@ curl -fsS "https://postquantumtest.io/api/v1/study/summary"
 
 ## Research and citation
 
+Marco Di Rosa · [ORCID 0009-0002-6468-6139](https://orcid.org/0009-0002-6468-6139)
+
+| What you used | Zenodo DOI |
+| --- | --- |
+| [CLI v0.3.1](https://github.com/justmaaarco/postquantumtest/releases/tag/v0.3.1) for a specific run | [10.5281/zenodo.25377326](https://doi.org/10.5281/zenodo.25377326) |
+| The CLI as a project (all archived versions) | [10.5281/zenodo.25377325](https://doi.org/10.5281/zenodo.25377325) |
+| [Website measurements from 9 December 2026](https://postquantumtest.io/study#citations) | [10.5281/zenodo.25065465](https://doi.org/10.5281/zenodo.25065465) |
+
+For reproducibility, cite the version you ran. [CITATION.cff](CITATION.cff) provides the software citation. The website scanner collected the 9 December dataset. The [U.S. snapshot](https://postquantumtest.io/study/us) has its own citation and downloads.
+
+### Research materials
+
 - [U.S. benchmark](benchmarks/us/README.md) includes the original snapshot and instructions for offline integrity checks.
 - [Operator pilot](pilot/README.md) invites a retrospective review of one change using authorized records kept locally.
 - [Verification guide](verification/README.md) explains what a comparison with another TLS implementation can establish.
-- Cite the software using [CITATION.cff](CITATION.cff). The [December 9 dataset DOI](https://doi.org/10.5281/zenodo.25065465) identifies the web dataset, separate from the U.S. snapshot and software.
 
 ## Roadmap
 
