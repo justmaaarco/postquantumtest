@@ -326,38 +326,54 @@ func collectTargets(filePath string, positional []string) ([]string, error) {
 	return targets, nil
 }
 
-func writePrimaryOutput(format, path string, rep *scanner.ScanReport, useColor bool) error {
-	var w io.Writer = os.Stdout
-	var f *os.File
-	if path != "" {
-		if dir := filepath.Dir(path); dir != "" && dir != "." {
-			if err := os.MkdirAll(dir, 0o750); err != nil {
-				return err
-			}
+const reportWriteBufferSize = 64 * 1024
+
+func writeBuffered(wc io.WriteCloser, fn func(io.Writer) error) (retErr error) {
+	defer func() {
+		if closeErr := wc.Close(); retErr == nil {
+			retErr = closeErr
 		}
-		var err error
-		f, err = os.Create(path) // #nosec G304 -- the user chooses where to write the report
-		if err != nil {
+	}()
+	bw := bufio.NewWriterSize(wc, reportWriteBufferSize)
+	if err := fn(bw); err != nil {
+		return err
+	}
+	return bw.Flush()
+}
+
+func writeOutputFile(path string, fn func(io.Writer) error) error {
+	if path == "" {
+		return fn(os.Stdout)
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return err
 		}
-		defer f.Close()
-		w = f
 	}
+	f, err := os.Create(path) // #nosec G304 -- the user chooses where to write the report
+	if err != nil {
+		return err
+	}
+	return writeBuffered(f, fn)
+}
 
-	switch strings.ToLower(strings.TrimSpace(format)) {
-	case "table":
-		return report.WriteTable(w, rep, useColor)
-	case "json":
-		return report.WriteJSON(w, rep)
-	case "cbom":
-		return report.WriteCBOM(w, rep)
-	case "md", "markdown":
-		return report.WriteMarkdown(w, rep)
-	case "html":
-		return report.WriteHTML(w, rep)
-	default:
-		return fmt.Errorf("unsupported format %q (expected: table, json, cbom, markdown, html)", format)
-	}
+func writePrimaryOutput(format, path string, rep *scanner.ScanReport, useColor bool) error {
+	return writeOutputFile(path, func(w io.Writer) error {
+		switch strings.ToLower(strings.TrimSpace(format)) {
+		case "table":
+			return report.WriteTable(w, rep, useColor)
+		case "json":
+			return report.WriteJSON(w, rep)
+		case "cbom":
+			return report.WriteCBOM(w, rep)
+		case "md", "markdown":
+			return report.WriteMarkdown(w, rep)
+		case "html":
+			return report.WriteHTML(w, rep)
+		default:
+			return fmt.Errorf("unsupported format %q (expected: table, json, cbom, markdown, html)", format)
+		}
+	})
 }
 
 func runDiff(args []string) int {
@@ -467,33 +483,20 @@ func runDiff(args []string) int {
 }
 
 func writeDiffOutput(format, path string, dr *diff.DiffReport, useColor bool) error {
-	var w io.Writer = os.Stdout
-	if path != "" {
-		if dir := filepath.Dir(path); dir != "" && dir != "." {
-			if err := os.MkdirAll(dir, 0o750); err != nil {
-				return err
-			}
+	return writeOutputFile(path, func(w io.Writer) error {
+		switch strings.ToLower(strings.TrimSpace(format)) {
+		case "table":
+			return report.WriteDiffTable(w, dr, useColor)
+		case "json":
+			return report.WriteDiffJSON(w, dr)
+		case "md", "markdown":
+			return report.WriteDiffMarkdown(w, dr)
+		case "html":
+			return report.WriteDiffHTML(w, dr)
+		default:
+			return fmt.Errorf("unsupported diff format %q (expected: table, json, markdown, html)", format)
 		}
-		f, err := os.Create(path) // #nosec G304 -- the user chooses where to write the diff report
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		w = f
-	}
-
-	switch strings.ToLower(strings.TrimSpace(format)) {
-	case "table":
-		return report.WriteDiffTable(w, dr, useColor)
-	case "json":
-		return report.WriteDiffJSON(w, dr)
-	case "md", "markdown":
-		return report.WriteDiffMarkdown(w, dr)
-	case "html":
-		return report.WriteDiffHTML(w, dr)
-	default:
-		return fmt.Errorf("unsupported diff format %q (expected: table, json, markdown, html)", format)
-	}
+	})
 }
 
 func isTerminal(f *os.File) bool {
