@@ -132,6 +132,113 @@ func TestWriteDiffFormatsAndEscaping(t *testing.T) {
 	}
 }
 
+func TestWriteDiffMarkdown_EscapesAllUntrustedFields(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	t1 := t0.Add(24 * time.Hour)
+
+	baseline := &scanner.ScanReport{
+		SchemaVersion: scanner.SchemaVersion,
+		ToolName:      "postquantumtestio",
+		ToolVersion:   "0.3.1",
+		Vantage:       "us-east` <script>base_vantage</script> `",
+		StartedAt:     t0,
+		CompletedAt:   t0.Add(time.Second),
+		Results: []scanner.EndpointResult{
+			{
+				Address:     "example.test:443` <i>MARKER_ADDR</i> `",
+				Status:      scanner.Status("classical_only` <svg onload=alert(1)> | col `"),
+				Grade:       "B**) | | \n\n<!-- MARKER_GRADE -->\n\n| **",
+				KeyExchange: "X25519` <b>MARKER_KEX</b> | col `",
+			},
+		},
+	}
+	baseline.Summary = scanner.ComputeSummary(baseline.Results)
+
+	current := &scanner.ScanReport{
+		SchemaVersion: scanner.SchemaVersion,
+		ToolName:      "postquantumtestio",
+		ToolVersion:   "0.3.1",
+		Vantage:       "eu-west` <img src=x onerror=alert(1)> `",
+		StartedAt:     t1,
+		CompletedAt:   t1.Add(time.Second),
+		Results: []scanner.EndpointResult{
+			{
+				Address:     "example.test:443` <i>MARKER_ADDR</i> `",
+				Status:      scanner.Status("pqc_ready` <em>AFTER_STATUS</em> `"),
+				Grade:       "A**) | \n<!-- AFTER_GRADE -->",
+				KeyExchange: "X25519MLKEM768` <u>AFTER_KEX</u> `",
+				PQCReady:    true,
+			},
+		},
+	}
+	current.Summary = scanner.ComputeSummary(current.Results)
+
+	dr := diff.Compare(baseline, current, diff.Options{
+		ToolName:       "tool<b>name</b>",
+		ToolVersion:    "1.0<script>ver</script>",
+		BaselineFile:   "base` <i>BASE_FILE</i> `.json",
+		CurrentFile:    "curr` <b>CURR_FILE</b> `.json",
+		BaselineSHA256: "abc123",
+		CurrentSHA256:  "def456",
+	})
+
+	var buf bytes.Buffer
+	if err := WriteDiffMarkdown(&buf, dr); err != nil {
+		t.Fatalf("WriteDiffMarkdown: %v", err)
+	}
+	out := buf.String()
+	outsideCode := stripCodeSpans(out)
+
+	for _, raw := range []string{
+		"<i>marker_addr</i>",
+		"<i>MARKER_ADDR</i>",
+		"<b>MARKER_KEX</b>",
+		"<!-- MARKER_GRADE -->",
+		"<!-- AFTER_GRADE -->",
+		"<svg",
+		"<script>",
+		"<img",
+		"<em>AFTER_STATUS</em>",
+		"<u>AFTER_KEX</u>",
+		"<i>BASE_FILE</i>",
+		"<b>CURR_FILE</b>",
+		"<b>name</b>",
+	} {
+		if containsUnescaped(outsideCode, raw) {
+			t.Errorf("Diff Markdown outside code spans contains unescaped %q\nOutput:\n%s", raw, out)
+		}
+	}
+
+	// Verify no standalone HTML comment line was injected.
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "<!--") {
+			t.Errorf("unexpected standalone HTML comment line: %q", line)
+		}
+	}
+
+	// Verify Endpoint Before / After Comparison table rows remain intact with 5 columns (6 unescaped pipes).
+	inTable := false
+	rowCount := 0
+	for _, line := range strings.Split(out, "\n") {
+		if line == "## Endpoint Before / After Comparison" {
+			inTable = true
+			continue
+		}
+		if inTable && strings.HasPrefix(line, "## ") {
+			break
+		}
+		if inTable && strings.HasPrefix(line, "| ") {
+			rowCount++
+			if got := countUnescapedPipes(line); got != 6 {
+				t.Errorf("diff table row has %d unescaped pipes, want 6: %q", got, line)
+			}
+		}
+	}
+	if rowCount != 2 { // header + 1 endpoint row
+		t.Errorf("expected 2 diff table rows (header + 1 endpoint), got %d\nOutput:\n%s", rowCount, out)
+	}
+}
+
 func TestUnknownDiffFormats(t *testing.T) {
 	baseline := &scanner.ScanReport{Results: []scanner.EndpointResult{{Address: "a:443", Status: scanner.StatusUnreachable, Grade: "N/A"}}}
 	current := &scanner.ScanReport{Results: []scanner.EndpointResult{{Address: "a:443", Status: scanner.StatusPQCReady, PQCReady: true, Grade: "A"}}}

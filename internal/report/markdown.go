@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 
 	"github.com/justmaaarco/postquantumtest/internal/scanner"
 )
@@ -36,7 +37,7 @@ func WriteMarkdown(w io.Writer, rep *scanner.ScanReport) error {
 		}
 		fmt.Fprintf(w, "**Environment:** %s  \n", strings.Join(metaParts, " · "))
 	}
-	fmt.Fprintf(w, "**Scanner:** %s %s ([postquantumtest.io](https://postquantumtest.io))\n\n", rep.ToolName, rep.ToolVersion)
+	fmt.Fprintf(w, "**Scanner:** %s %s ([postquantumtest.io](https://postquantumtest.io))\n\n", mdText(rep.ToolName), mdText(rep.ToolVersion))
 
 	s := rep.Summary
 	fmt.Fprintf(w, "## Executive Summary\n\n")
@@ -60,13 +61,13 @@ func WriteMarkdown(w io.Writer, rep *scanner.ScanReport) error {
 		if target == "" {
 			target = r.Input
 		}
-		fmt.Fprintf(w, "| `%s` | **%s** | `%s` | %s | `%s` | %s | %s |\n",
-			mdEscape(target),
-			r.Grade,
-			r.Status,
-			emptyDash(r.TLSVersion),
-			emptyDash(r.KeyExchange),
-			formatProbeSummary(r),
+		fmt.Fprintf(w, "| %s | **%s** | %s | %s | %s | %s | %s |\n",
+			mdCode(target),
+			mdText(r.Grade),
+			mdCode(string(r.Status)),
+			mdText(emptyDash(r.TLSVersion)),
+			mdCode(emptyDash(r.KeyExchange)),
+			mdText(formatProbeSummary(r)),
 			mdText(formatCertSummary(r.Certificate)),
 		)
 	}
@@ -79,16 +80,16 @@ func WriteMarkdown(w io.Writer, rep *scanner.ScanReport) error {
 			continue
 		}
 		hasFindings = true
-		fmt.Fprintf(w, "### `%s` (Grade %s)\n\n", r.Address, r.Grade)
+		fmt.Fprintf(w, "### %s (Grade %s)\n\n", mdCode(r.Address), mdText(r.Grade))
 		for _, f := range r.Findings {
 			fw := ""
 			if len(f.Frameworks) > 0 {
 				fw = fmt.Sprintf(" _(Compliance: %s)_", mdText(strings.Join(f.Frameworks, ", ")))
 			}
-			fmt.Fprintf(w, "- **[%s] %s** (`%s`)%s  \n  %s  \n  **Remediation:** %s\n",
-				strings.ToUpper(string(f.Severity)),
+			fmt.Fprintf(w, "- **[%s] %s** (%s)%s  \n  %s  \n  **Remediation:** %s\n",
+				mdText(strings.ToUpper(string(f.Severity))),
 				mdText(f.Title),
-				f.Code,
+				mdCode(f.Code),
 				fw,
 				mdText(f.Description),
 				mdText(f.Remediation),
@@ -108,8 +109,57 @@ func WriteMarkdown(w io.Writer, rep *scanner.ScanReport) error {
 	return nil
 }
 
-func mdEscape(s string) string {
-	return strings.ReplaceAll(s, "|", `\|`)
+// mdCode renders untrusted text as a CommonMark/GFM-safe inline code span.
+// Newlines and tabs are flattened to spaces, other control characters are
+// stripped, pipes are escaped for GFM tables, and the backtick fence is chosen
+// to be longer than any backtick run in the content (with space padding when
+// the content begins or ends with a backtick, per CommonMark).
+func mdCode(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	prevCR := false
+	for _, r := range s {
+		switch {
+		case r == '\r':
+			b.WriteByte(' ')
+			prevCR = true
+		case r == '\n':
+			if !prevCR {
+				b.WriteByte(' ')
+			}
+			prevCR = false
+		case r == '\t':
+			b.WriteByte(' ')
+			prevCR = false
+		case unicode.IsControl(r):
+			prevCR = false
+		case r == '|':
+			b.WriteString(`\|`)
+			prevCR = false
+		default:
+			b.WriteRune(r)
+			prevCR = false
+		}
+	}
+	clean := b.String()
+
+	maxRun, curRun := 0, 0
+	for i := 0; i < len(clean); i++ {
+		if clean[i] == '`' {
+			curRun++
+			if curRun > maxRun {
+				maxRun = curRun
+			}
+		} else {
+			curRun = 0
+		}
+	}
+	fence := strings.Repeat("`", maxRun+1)
+	if strings.HasPrefix(clean, "`") || strings.HasSuffix(clean, "`") ||
+		(strings.HasPrefix(clean, " ") && strings.HasSuffix(clean, " ") && strings.Trim(clean, " ") != "") {
+		return fence + " " + clean + " " + fence
+	}
+	return fence + clean + fence
 }
 
 // mdInlineEscaper neutralizes Markdown and inline HTML in text that can come

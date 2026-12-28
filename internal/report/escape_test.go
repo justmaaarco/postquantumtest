@@ -78,6 +78,178 @@ func TestMdText(t *testing.T) {
 	}
 }
 
+func TestMdCode(t *testing.T) {
+	cases := map[string]string{
+		"pqc.example.com:443":                    "`pqc.example.com:443`",
+		"-":                                      "`-`",
+		"a|b":                                    "`a\\|b`",
+		"line1\nline2\r\nline3\tline4":           "`line1 line2 line3 line4`",
+		"ctrl\x00\x1b[31mred":                    "`ctrl[31mred`",
+		"a`b":                                    "``a`b``",
+		"a``b":                                   "```a``b```",
+		"`leading":                               "`` `leading ``",
+		"trailing`":                              "`` trailing` ``",
+		"example.test:443` <i>MARKER_ADDR</i> `": "`` example.test:443` <i>MARKER_ADDR</i> ` ``",
+		" padded ":                               "`  padded  `",
+	}
+	for in, want := range cases {
+		if got := mdCode(in); got != want {
+			t.Errorf("mdCode(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// stripCodeSpans removes CommonMark inline code spans from s so tests can
+// assert that no raw HTML or Markdown syntax appears outside code spans.
+func stripCodeSpans(s string) string {
+	var out strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == '\\' && i+1 < len(s) {
+			out.WriteByte(s[i])
+			out.WriteByte(s[i+1])
+			i += 2
+			continue
+		}
+		if s[i] != '`' {
+			out.WriteByte(s[i])
+			i++
+			continue
+		}
+		// Count opening backtick fence length.
+		start := i
+		for i < len(s) && s[i] == '`' {
+			i++
+		}
+		fenceLen := i - start
+		// Find matching closing backtick run of exact length fenceLen.
+		closed := false
+		for j := i; j < len(s); {
+			if s[j] != '`' {
+				j++
+				continue
+			}
+			runStart := j
+			for j < len(s) && s[j] == '`' {
+				j++
+			}
+			if j-runStart == fenceLen {
+				i = j
+				closed = true
+				break
+			}
+		}
+		if !closed {
+			// Unmatched backticks are literal in CommonMark.
+			out.WriteString(s[start:i])
+		}
+	}
+	return out.String()
+}
+
+// countUnescapedPipes returns the number of '|' characters in line not preceded
+// by a backslash.
+func countUnescapedPipes(line string) int {
+	n := 0
+	for i := 0; i < len(line); i++ {
+		if line[i] == '|' && (i == 0 || line[i-1] != '\\') {
+			n++
+		}
+	}
+	return n
+}
+
+func TestWriteMarkdown_EscapesAllUntrustedFields(t *testing.T) {
+	rep := sampleReport()
+	rep.ToolName = "scanner<b>name</b>"
+	rep.ToolVersion = "1.0<script>ver</script>"
+	rep.Results = []scanner.EndpointResult{
+		{
+			Address:                "example.test:443` <i>MARKER_ADDR</i> | col\n# H1 `",
+			Status:                 scanner.Status("classical_only` <svg onload=alert(1)> | x `"),
+			Grade:                  "B**) | | \n\n<!-- MARKER_GRADE -->\n\n| **",
+			TLSVersion:             "TLS 1.3 <img src=x> | extra\n# Heading",
+			KeyExchange:            "X25519` <b>MARKER_KEX</b> | col `",
+			PQCSupportedWhenForced: true,
+			ForcedPQCKeyExchange:   "MLKEM` <script>kex</script> | col\nbreak",
+			PQCProbe:               scanner.ProbeDetail{Succeeded: true, LatencyMS: 12},
+			Findings: []scanner.Finding{
+				{
+					Code:        "FINDING` <em>MARKER_CODE</em>\n# Injected `",
+					Severity:    scanner.Severity("high<script>sev</script>"),
+					Title:       "Title",
+					Description: "Desc",
+					Remediation: "Fix",
+				},
+			},
+		},
+		{
+			Address:     "empty.example.test:443",
+			Status:      scanner.StatusUnreachable,
+			Grade:       "N/A",
+			TLSVersion:  "",
+			KeyExchange: "",
+			PQCProbe: scanner.ProbeDetail{
+				Succeeded:   false,
+				LatencyMS:   50,
+				FailureKind: scanner.ProbeFailureKind("timeout | <i>MARKER_FAIL</i>\n# Injected"),
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := WriteMarkdown(&buf, rep); err != nil {
+		t.Fatalf("WriteMarkdown error: %v", err)
+	}
+	out := buf.String()
+	outsideCode := stripCodeSpans(out)
+
+	for _, raw := range []string{
+		"<i>MARKER_ADDR</i>",
+		"<b>MARKER_KEX</b>",
+		"<!-- MARKER_GRADE -->",
+		"<svg",
+		"<script>",
+		"<img",
+		"<em>MARKER_CODE</em>",
+		"<i>MARKER_FAIL</i>",
+		"<b>name</b>",
+		"\n# H1",
+		"\n# Heading",
+		"\n# Injected",
+	} {
+		if containsUnescaped(outsideCode, raw) {
+			t.Errorf("Markdown outside code spans contains unescaped %q\nOutput:\n%s", raw, out)
+		}
+	}
+
+	// Verify Endpoint Inventory table rows remain single lines with 7 columns (8 unescaped pipes).
+	inInventory := false
+	rowCount := 0
+	for _, line := range strings.Split(out, "\n") {
+		if line == "## Endpoint Inventory" {
+			inInventory = true
+			continue
+		}
+		if inInventory && strings.HasPrefix(line, "## ") {
+			break
+		}
+		if inInventory && strings.HasPrefix(line, "| ") {
+			rowCount++
+			if got := countUnescapedPipes(line); got != 8 {
+				t.Errorf("inventory table row has %d unescaped pipes, want 8: %q", got, line)
+			}
+		}
+	}
+	if rowCount != 3 { // header + 2 result rows
+		t.Errorf("expected 3 inventory table rows (header + 2 results), got %d", rowCount)
+	}
+
+	// Verify emptyDash fallback renders cleanly without stray backslashes.
+	if !strings.Contains(out, "| `empty.example.test:443` | **N/A** | `unreachable` | - | `-` |") {
+		t.Errorf("expected clean emptyDash rendering for empty TLS/KEX fields:\n%s", out)
+	}
+}
+
 func TestWriteHTML_FrameworkSeparator(t *testing.T) {
 	rep := sampleReport()
 	rep.Results[0].Findings = []scanner.Finding{{
