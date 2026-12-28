@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Executive and diff HTML reports now share one accessible base shell with a skip link, `<main>` landmark, semantic KPI summary description lists, `<h3>` finding headings, table captions with `scope="col"` / `scope="row"` headers, and keyboard-focusable horizontal scroll wrappers for 320px viewport reflow.
+- Documentation SVG diagrams (`docs/assets/harvest-now-decrypt-later.svg` and `docs/assets/how-it-works-cascade.svg`) now use finite CSS-only motion (`<= 5s`) with `@media (prefers-reduced-motion: reduce)` guards and static fallback coordinates instead of infinite SMIL `<animateMotion>` and CSS loops.
+
 ## [0.3.1] - 2026-12-14
 
 ### Fixed
