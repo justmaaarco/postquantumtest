@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -376,6 +377,21 @@ func WriteDiffHTML(w io.Writer, d *diff.DiffReport) error {
 	return diffHTMLTemplate.Execute(w, data)
 }
 
+const artifactWriteBufferSize = 64 * 1024
+
+func writeBuffered(wc io.WriteCloser, fn func(io.Writer) error) (retErr error) {
+	defer func() {
+		if closeErr := wc.Close(); retErr == nil {
+			retErr = closeErr
+		}
+	}()
+	bw := bufio.NewWriterSize(wc, artifactWriteBufferSize)
+	if err := fn(bw); err != nil {
+		return err
+	}
+	return bw.Flush()
+}
+
 // WriteEvidenceBundle writes a before/after snapshot bundle into dir:
 // baseline.json, current.json (verbatim copies), diff.json, diff.md, diff.html, and SHA256SUMS.txt.
 func WriteEvidenceBundle(dir, baselinePath, currentPath string, d *diff.DiffReport) error {
@@ -404,8 +420,7 @@ func WriteEvidenceBundle(dir, baselinePath, currentPath string, d *diff.DiffRepo
 		if err != nil {
 			return err
 		}
-		defer f.Close()
-		return fn(f)
+		return writeBuffered(f, fn)
 	}
 	if err := writeArtifact("diff.json", func(w io.Writer) error { return WriteDiffJSON(w, d) }); err != nil {
 		return err

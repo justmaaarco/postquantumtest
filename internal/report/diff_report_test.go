@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -203,4 +205,231 @@ func TestWriteEvidenceBundle(t *testing.T) {
 			t.Errorf("hash mismatch for %s: got %s, want %s", name, gotHash, wantHash)
 		}
 	}
+}
+
+func TestWriteEvidenceBundleLargeFlushed(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	t1 := t0.Add(24 * time.Hour)
+
+	const count = 300
+	baseResults := make([]scanner.EndpointResult, count)
+	currResults := make([]scanner.EndpointResult, count)
+	for i := range count {
+		addr := fmt.Sprintf("ep-%04d.example.org:443", i)
+		host := fmt.Sprintf("ep-%04d.example.org", i)
+		baseResults[i] = scanner.EndpointResult{
+			Address:     addr,
+			Host:        host,
+			Port:        "443",
+			Status:      scanner.StatusClassicalOnly,
+			Grade:       "B",
+			TLSVersion:  "TLS 1.3",
+			KeyExchange: "X25519",
+			Findings:    []scanner.Finding{{Code: "HNDL_EXPOSURE"}},
+		}
+		currResults[i] = baseResults[i]
+		if i%2 == 0 {
+			currResults[i].Status = scanner.StatusPQCReady
+			currResults[i].PQCReady = true
+			currResults[i].Grade = "A"
+			currResults[i].KeyExchange = "X25519MLKEM768"
+			currResults[i].Findings = nil
+		}
+	}
+
+	base := &scanner.ScanReport{
+		SchemaVersion: scanner.SchemaVersion,
+		ToolName:      "postquantumtestio",
+		ToolVersion:   "0.3.1",
+		StartedAt:     t0,
+		CompletedAt:   t0.Add(time.Second),
+		Summary:       scanner.ComputeSummary(baseResults),
+		Results:       baseResults,
+	}
+	curr := &scanner.ScanReport{
+		SchemaVersion: scanner.SchemaVersion,
+		ToolName:      "postquantumtestio",
+		ToolVersion:   "0.3.1",
+		StartedAt:     t1,
+		CompletedAt:   t1.Add(time.Second),
+		Summary:       scanner.ComputeSummary(currResults),
+		Results:       currResults,
+	}
+
+	tmp := t.TempDir()
+	basePath := filepath.Join(tmp, "base.json")
+	currPath := filepath.Join(tmp, "curr.json")
+	baseRaw, err := json.MarshalIndent(base, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	currRaw, err := json.MarshalIndent(curr, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(basePath, baseRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(currPath, currRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loadedBase, baseSHA, err := diff.LoadReport(basePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedCurr, currSHA, err := diff.LoadReport(currPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dr := diff.Compare(loadedBase, loadedCurr, diff.Options{
+		ToolName:       "postquantumtestio",
+		ToolVersion:    "0.3.1",
+		BaselineFile:   basePath,
+		CurrentFile:    currPath,
+		BaselineSHA256: baseSHA,
+		CurrentSHA256:  currSHA,
+	})
+
+	bundleDir := filepath.Join(tmp, "bundle")
+	if err := WriteEvidenceBundle(bundleDir, basePath, currPath, dr); err != nil {
+		t.Fatalf("WriteEvidenceBundle: %v", err)
+	}
+
+	expected := map[string]func(io.Writer) error{
+		"diff.json": func(w io.Writer) error { return WriteDiffJSON(w, dr) },
+		"diff.md":   func(w io.Writer) error { return WriteDiffMarkdown(w, dr) },
+		"diff.html": func(w io.Writer) error { return WriteDiffHTML(w, dr) },
+	}
+	for name, render := range expected {
+		var want bytes.Buffer
+		if err := render(&want); err != nil {
+			t.Fatalf("render %s: %v", name, err)
+		}
+		if name == "diff.html" && want.Len() <= artifactWriteBufferSize {
+			t.Fatalf("expected %s to exceed %d bytes, got %d", name, artifactWriteBufferSize, want.Len())
+		}
+		got, err := os.ReadFile(filepath.Join(bundleDir, name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if !bytes.Equal(got, want.Bytes()) {
+			t.Errorf("%s bytes mismatch (got %d, want %d)", name, len(got), want.Len())
+		}
+	}
+
+	manifestBytes, err := os.ReadFile(filepath.Join(bundleDir, "SHA256SUMS.txt"))
+	if err != nil {
+		t.Fatalf("read SHA256SUMS.txt: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(manifestBytes)), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("expected 5 entries in SHA256SUMS.txt, got %d", len(lines))
+	}
+	for _, line := range lines {
+		parts := strings.Fields(line)
+		if len(parts) != 2 {
+			t.Fatalf("malformed SHA256SUMS line: %q", line)
+		}
+		data, err := os.ReadFile(filepath.Join(bundleDir, parts[1]))
+		if err != nil {
+			t.Fatalf("read %s: %v", parts[1], err)
+		}
+		sum := sha256.Sum256(data)
+		if gotHash := hex.EncodeToString(sum[:]); gotHash != parts[0] {
+			t.Errorf("hash mismatch for %s: got %s, want %s", parts[1], gotHash, parts[0])
+		}
+	}
+}
+
+type fakeArtifactWriteCloser struct {
+	buf      bytes.Buffer
+	writes   int
+	closed   bool
+	writeErr error
+	closeErr error
+}
+
+func (f *fakeArtifactWriteCloser) Write(p []byte) (int, error) {
+	f.writes++
+	if f.writeErr != nil {
+		return 0, f.writeErr
+	}
+	return f.buf.Write(p)
+}
+
+func (f *fakeArtifactWriteCloser) Close() error {
+	f.closed = true
+	return f.closeErr
+}
+
+func TestWriteBufferedErrors(t *testing.T) {
+	t.Run("batches small writes and flushes", func(t *testing.T) {
+		wc := &fakeArtifactWriteCloser{}
+		err := writeBuffered(wc, func(w io.Writer) error {
+			for range 100 {
+				if _, err := io.WriteString(w, "line\n"); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !wc.closed {
+			t.Fatal("expected writer to be closed")
+		}
+		if wc.writes != 1 {
+			t.Errorf("expected 1 batched write, got %d", wc.writes)
+		}
+		if wc.buf.Len() != 100*len("line\n") {
+			t.Errorf("got %d bytes, want %d", wc.buf.Len(), 100*len("line\n"))
+		}
+	})
+
+	t.Run("flush error propagated", func(t *testing.T) {
+		flushErr := errors.New("flush failed")
+		wc := &fakeArtifactWriteCloser{writeErr: flushErr}
+		err := writeBuffered(wc, func(w io.Writer) error {
+			_, err := io.WriteString(w, "small payload")
+			return err
+		})
+		if !errors.Is(err, flushErr) {
+			t.Fatalf("got %v, want %v", err, flushErr)
+		}
+		if !wc.closed {
+			t.Fatal("expected writer to be closed")
+		}
+	})
+
+	t.Run("close error propagated", func(t *testing.T) {
+		closeErr := errors.New("close failed")
+		wc := &fakeArtifactWriteCloser{closeErr: closeErr}
+		err := writeBuffered(wc, func(w io.Writer) error {
+			_, err := io.WriteString(w, "small payload")
+			return err
+		})
+		if !errors.Is(err, closeErr) {
+			t.Fatalf("got %v, want %v", err, closeErr)
+		}
+		if !wc.closed {
+			t.Fatal("expected writer to be closed")
+		}
+	})
+
+	t.Run("writer error not overwritten by close error", func(t *testing.T) {
+		fnErr := errors.New("writer failed")
+		closeErr := errors.New("close failed")
+		wc := &fakeArtifactWriteCloser{closeErr: closeErr}
+		err := writeBuffered(wc, func(w io.Writer) error {
+			return fnErr
+		})
+		if !errors.Is(err, fnErr) {
+			t.Fatalf("got %v, want %v", err, fnErr)
+		}
+		if !wc.closed {
+			t.Fatal("expected writer to be closed")
+		}
+	})
 }
