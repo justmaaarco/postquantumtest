@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Escape all untrusted report fields in Markdown (`WriteMarkdown`) and diff Markdown (`WriteDiffMarkdown`) outputs using `mdText` and CommonMark/GFM-safe backtick fencing (`mdCode`) so values containing backticks, pipes, newlines, or HTML cannot break out of inline code spans, table cells, or headings.
+
 ## [0.3.1] - 2026-12-14
 
 ### Fixed
