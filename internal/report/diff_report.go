@@ -1,10 +1,12 @@
 package report
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"html/template"
 	"io"
 	"os"
@@ -376,6 +378,59 @@ func WriteDiffHTML(w io.Writer, d *diff.DiffReport) error {
 	return diffHTMLTemplate.Execute(w, data)
 }
 
+func copySnapshotFile(srcPath, dstPath, knownDigest string) (string, error) {
+	src, err := os.Open(srcPath) // #nosec G304 -- caller provides snapshot path
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+
+	srcInfo, err := src.Stat()
+	if err != nil {
+		return "", err
+	}
+	if dstInfo, err := os.Stat(dstPath); err == nil && os.SameFile(srcInfo, dstInfo) {
+		if knownDigest != "" {
+			return knownDigest, nil
+		}
+		h := sha256.New()
+		if _, err := io.Copy(h, src); err != nil {
+			return "", err
+		}
+		return hex.EncodeToString(h.Sum(nil)), nil
+	}
+
+	dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640) // #nosec G304 -- fixed artifact filename under dir
+	if err != nil {
+		return "", err
+	}
+
+	bw := bufio.NewWriter(dst)
+	var h hash.Hash
+	var w io.Writer = bw
+	if knownDigest == "" {
+		h = sha256.New()
+		w = io.MultiWriter(bw, h)
+	}
+
+	if _, err := io.Copy(w, src); err != nil {
+		_ = dst.Close()
+		return "", err
+	}
+	if err := bw.Flush(); err != nil {
+		_ = dst.Close()
+		return "", err
+	}
+	if err := dst.Close(); err != nil {
+		return "", err
+	}
+
+	if h != nil {
+		return hex.EncodeToString(h.Sum(nil)), nil
+	}
+	return knownDigest, nil
+}
+
 // WriteEvidenceBundle writes a before/after snapshot bundle into dir:
 // baseline.json, current.json (verbatim copies), diff.json, diff.md, diff.html, and SHA256SUMS.txt.
 func WriteEvidenceBundle(dir, baselinePath, currentPath string, d *diff.DiffReport) error {
@@ -383,37 +438,43 @@ func WriteEvidenceBundle(dir, baselinePath, currentPath string, d *diff.DiffRepo
 		return err
 	}
 
-	baseBytes, err := os.ReadFile(baselinePath) // #nosec G304 -- caller provides baseline scan path
-	if err != nil {
+	digests := make(map[string]string, 5)
+
+	var err error
+	if digests["baseline.json"], err = copySnapshotFile(baselinePath, filepath.Join(dir, "baseline.json"), d.BaselineSHA256); err != nil {
 		return err
 	}
-	currBytes, err := os.ReadFile(currentPath) // #nosec G304 -- caller provides current scan path
-	if err != nil {
+	if digests["current.json"], err = copySnapshotFile(currentPath, filepath.Join(dir, "current.json"), d.CurrentSHA256); err != nil {
 		return err
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "baseline.json"), baseBytes, 0o640); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(dir, "current.json"), currBytes, 0o640); err != nil {
-		return err
-	}
-
-	writeArtifact := func(name string, fn func(io.Writer) error) error {
+	writeArtifact := func(name string, fn func(io.Writer) error) (string, error) {
 		f, err := os.Create(filepath.Join(dir, name)) // #nosec G304 -- fixed artifact filename under dir
 		if err != nil {
-			return err
+			return "", err
 		}
-		defer f.Close()
-		return fn(f)
+		bw := bufio.NewWriter(f)
+		h := sha256.New()
+		if err := fn(io.MultiWriter(bw, h)); err != nil {
+			_ = f.Close()
+			return "", err
+		}
+		if err := bw.Flush(); err != nil {
+			_ = f.Close()
+			return "", err
+		}
+		if err := f.Close(); err != nil {
+			return "", err
+		}
+		return hex.EncodeToString(h.Sum(nil)), nil
 	}
-	if err := writeArtifact("diff.json", func(w io.Writer) error { return WriteDiffJSON(w, d) }); err != nil {
+	if digests["diff.json"], err = writeArtifact("diff.json", func(w io.Writer) error { return WriteDiffJSON(w, d) }); err != nil {
 		return err
 	}
-	if err := writeArtifact("diff.md", func(w io.Writer) error { return WriteDiffMarkdown(w, d) }); err != nil {
+	if digests["diff.md"], err = writeArtifact("diff.md", func(w io.Writer) error { return WriteDiffMarkdown(w, d) }); err != nil {
 		return err
 	}
-	if err := writeArtifact("diff.html", func(w io.Writer) error { return WriteDiffHTML(w, d) }); err != nil {
+	if digests["diff.html"], err = writeArtifact("diff.html", func(w io.Writer) error { return WriteDiffHTML(w, d) }); err != nil {
 		return err
 	}
 
@@ -421,12 +482,7 @@ func WriteEvidenceBundle(dir, baselinePath, currentPath string, d *diff.DiffRepo
 	sort.Strings(artifacts)
 	var manifest strings.Builder
 	for _, name := range artifacts {
-		b, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- fixed artifact filename under dir
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(b)
-		fmt.Fprintf(&manifest, "%s  %s\n", hex.EncodeToString(sum[:]), name)
+		fmt.Fprintf(&manifest, "%s  %s\n", digests[name], name)
 	}
 	return os.WriteFile(filepath.Join(dir, "SHA256SUMS.txt"), []byte(manifest.String()), 0o640)
 }
