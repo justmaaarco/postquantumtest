@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -147,15 +148,15 @@ func WriteDiffMarkdown(w io.Writer, d *diff.DiffReport) error {
 	fmt.Fprintf(w, "**Generated:** %s UTC  \n", d.GeneratedAt.UTC().Format("2006-01-02 15:04"))
 	fmt.Fprintf(w, "**Baseline Snapshot:** %s UTC", d.BaselineAt.UTC().Format("2006-01-02 15:04"))
 	if d.BaselineVantage != "" {
-		fmt.Fprintf(w, " (vantage: `%s`)", mdText(d.BaselineVantage))
+		fmt.Fprintf(w, " (vantage: %s)", mdCode(d.BaselineVantage))
 	}
 	fmt.Fprint(w, "  \n")
 	fmt.Fprintf(w, "**Current Snapshot:** %s UTC", d.CurrentAt.UTC().Format("2006-01-02 15:04"))
 	if d.CurrentVantage != "" {
-		fmt.Fprintf(w, " (vantage: `%s`)", mdText(d.CurrentVantage))
+		fmt.Fprintf(w, " (vantage: %s)", mdCode(d.CurrentVantage))
 	}
 	fmt.Fprint(w, "  \n")
-	fmt.Fprintf(w, "**Scanner:** %s %s ([postquantumtest.io](https://postquantumtest.io))\n\n", d.ToolName, d.ToolVersion)
+	fmt.Fprintf(w, "**Scanner:** %s %s ([postquantumtest.io](https://postquantumtest.io))\n\n", mdText(d.ToolName), mdText(d.ToolVersion))
 
 	s := d.Summary
 	fmt.Fprintf(w, "## Comparison Summary\n\n%s\n\n", mdText(d.ComparisonNote))
@@ -173,15 +174,15 @@ func WriteDiffMarkdown(w io.Writer, d *diff.DiffReport) error {
 	for _, ch := range d.Changes {
 		beforeStr := "—"
 		if ch.Before != nil {
-			beforeStr = fmt.Sprintf("`%s` / `%s` (**%s**)", ch.Before.Status, emptyDash(ch.Before.KeyExchange), ch.Before.Grade)
+			beforeStr = fmt.Sprintf("%s / %s (**%s**)", mdCodeCell(string(ch.Before.Status)), mdCodeCell(emptyDash(ch.Before.KeyExchange)), mdText(ch.Before.Grade))
 		}
 		afterStr := "—"
 		if ch.After != nil {
-			afterStr = fmt.Sprintf("`%s` / `%s` (**%s**)", ch.After.Status, emptyDash(ch.After.KeyExchange), ch.After.Grade)
+			afterStr = fmt.Sprintf("%s / %s (**%s**)", mdCodeCell(string(ch.After.Status)), mdCodeCell(emptyDash(ch.After.KeyExchange)), mdText(ch.After.Grade))
 		}
-		fmt.Fprintf(w, "| `%s` | **%s** | %s | %s | %s |\n",
-			mdEscape(ch.Address),
-			changeLabel(ch.Change),
+		fmt.Fprintf(w, "| %s | **%s** | %s | %s | %s |\n",
+			mdCodeCell(ch.Address),
+			mdText(changeLabel(ch.Change)),
 			beforeStr,
 			afterStr,
 			mdText(ch.Summary),
@@ -191,10 +192,10 @@ func WriteDiffMarkdown(w io.Writer, d *diff.DiffReport) error {
 
 	fmt.Fprintf(w, "## Cryptographic Snapshot Integrity (SHA-256)\n\n")
 	if d.BaselineFile != "" || d.BaselineSHA256 != "" {
-		fmt.Fprintf(w, "- **Baseline (`%s`):** `%s`\n", mdText(d.BaselineFile), emptyDash(d.BaselineSHA256))
+		fmt.Fprintf(w, "- **Baseline (%s):** %s\n", mdCode(d.BaselineFile), mdCode(emptyDash(d.BaselineSHA256)))
 	}
 	if d.CurrentFile != "" || d.CurrentSHA256 != "" {
-		fmt.Fprintf(w, "- **Current (`%s`):** `%s`\n", mdText(d.CurrentFile), emptyDash(d.CurrentSHA256))
+		fmt.Fprintf(w, "- **Current (%s):** %s\n", mdCode(d.CurrentFile), mdCode(emptyDash(d.CurrentSHA256)))
 	}
 	fmt.Fprintln(w)
 	return nil
@@ -213,7 +214,7 @@ type diffHTMLData struct {
 	PQCPctDelta string
 }
 
-var diffHTMLTemplate = template.Must(template.New("diff").Funcs(template.FuncMap{
+var diffHTMLTemplate = mustParseReportTemplate("diff", template.FuncMap{
 	"changeClass": changeCSSClass,
 	"changeLabel": changeLabel,
 	"endpointSnapshot": func(r *scanner.EndpointResult) string {
@@ -228,53 +229,7 @@ var diffHTMLTemplate = template.Must(template.New("diff").Funcs(template.FuncMap
 	},
 	"join":      strings.Join,
 	"emptyDash": emptyDash,
-}).Parse(`<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{{.Title}}{{if .ClientName}} - {{.ClientName}}{{end}}</title>
-<style>
-  :root {
-    --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569;
-    --border: #e2e8f0; --green: #15803d; --green-bg: #dcfce7;
-    --amber: #b45309; --amber-bg: #fef3c7; --red: #b91c1c; --red-bg: #fee2e2;
-    --slate-bg: #f1f5f9;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
-  .container { max-width: 1100px; margin: 0 auto; padding: 32px 24px 64px; }
-  header { background: #0f172a; color: #f8fafc; border-radius: 12px; padding: 28px 32px; margin-bottom: 24px; }
-  header .eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #93c5fd; font-weight: 600; }
-  header h1 { margin: 6px 0 10px; font-size: 26px; line-height: 1.2; }
-  header .meta { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: #cbd5e1; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
-  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; }
-  .kpi .label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
-  .kpi .value { font-size: 28px; font-weight: 700; margin: 4px 0 2px; }
-  .kpi .sub { font-size: 12px; color: var(--muted); }
-  section { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 22px 24px; margin-bottom: 20px; }
-  h2 { margin: 0 0 14px; font-size: 18px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); background: #f8fafc; }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; background: var(--slate-bg); padding: 2px 5px; border-radius: 4px; word-break: break-all; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
-  .badge-green { background: var(--green-bg); color: var(--green); }
-  .badge-amber { background: var(--amber-bg); color: var(--amber); }
-  .badge-red { background: var(--red-bg); color: var(--red); }
-  .badge-slate { background: var(--slate-bg); color: var(--muted); }
-  footer { text-align: center; font-size: 12px; color: var(--muted); margin-top: 28px; }
-  @media print {
-    body { background: #fff; }
-    .container { max-width: 100%; padding: 0; }
-    header, section, .kpi { break-inside: avoid; box-shadow: none; }
-  }
-</style>
-</head>
-<body>
-<div class="container">
-  <header>
+}, `{{define "header"}}
     <div class="eyebrow">Before / After Post-Quantum TLS Observations</div>
     <h1>{{.Title}}</h1>
     <div class="meta">
@@ -284,76 +239,76 @@ var diffHTMLTemplate = template.Must(template.New("diff").Funcs(template.FuncMap
       <span><strong>Current:</strong> {{.CurrentAt}} UTC{{if .Diff.CurrentVantage}} ({{.Diff.CurrentVantage}}){{end}}</span>
       <span><strong>Engine:</strong> {{.ToolLine}}</span>
     </div>
-  </header>
+{{end}}
+{{define "main"}}
+  <p class="comparison-note">{{.Diff.ComparisonNote}}</p>
 
-  <p>{{.Diff.ComparisonNote}}</p>
-  <div class="grid">
-    <div class="kpi">
-      <div class="label">Readiness Score</div>
-      <div class="value">{{.Diff.Summary.BaselineScore}} &rarr; {{.Diff.Summary.CurrentScore}}</div>
-      <div class="sub">Delta: {{.ScoreDelta}}</div>
-    </div>
-    <div class="kpi">
-      <div class="label">PQC Hybrid Ready</div>
-      <div class="value">{{printf "%.1f%%" .Diff.Summary.BaselinePQCPct}} &rarr; {{printf "%.1f%%" .Diff.Summary.CurrentPQCPct}}</div>
-      <div class="sub">Delta: {{.PQCPctDelta}} ({{.Diff.Summary.PQCUpgrades}} upgraded, {{.Diff.Summary.PQCRegressions}} regressed)</div>
-    </div>
-    <div class="kpi">
-      <div class="label">Observed Improvements</div>
-      <div class="value">{{.Diff.Summary.Remediated}}</div>
-      <div class="sub">Hybrid intolerance no longer observed on {{.Diff.Summary.IntoleranceResolved}} endpoint(s)</div>
-    </div>
-    <div class="kpi">
-      <div class="label">Snapshot Coverage</div>
-      <div class="value">{{.Diff.Summary.Matched}} matched</div>
-      <div class="sub">{{.Diff.Summary.Unknown}} unknown &middot; {{.Diff.Summary.Added}} added &middot; {{.Diff.Summary.Removed}} removed &middot; {{.Diff.Summary.Unchanged}} unchanged</div>
-    </div>
-  </div>
-
-  <section>
-    <h2>Endpoint Comparison</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Endpoint</th>
-          <th>Outcome</th>
-          <th>Before</th>
-          <th>After</th>
-          <th>Details</th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range .Diff.Changes}}
-        <tr>
-          <td><code>{{.Address}}</code></td>
-          <td><span class="badge {{changeClass .Change}}">{{changeLabel .Change}}</span></td>
-          <td>{{endpointSnapshot .Before}}</td>
-          <td>{{endpointSnapshot .After}}</td>
-          <td>
-            {{.Summary}}
-            {{if .ResolvedFindings}}<div><strong>No longer observed:</strong> <code>{{join .ResolvedFindings ", "}}</code></div>{{end}}
-            {{if .NewFindings}}<div><strong>New:</strong> <code>{{join .NewFindings ", "}}</code></div>{{end}}
-          </td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
+  <section class="kpi-section" aria-labelledby="diff-kpi-heading">
+    <h2 id="diff-kpi-heading" class="sr-only">Comparison Summary Metrics</h2>
+    <dl class="grid">
+      <div class="kpi">
+        <dt class="label">Readiness Score</dt>
+        <dd class="value">{{.Diff.Summary.BaselineScore}} &rarr; {{.Diff.Summary.CurrentScore}}</dd>
+        <dd class="sub">Delta: {{.ScoreDelta}}</dd>
+      </div>
+      <div class="kpi">
+        <dt class="label">PQC Hybrid Ready</dt>
+        <dd class="value">{{printf "%.1f%%" .Diff.Summary.BaselinePQCPct}} &rarr; {{printf "%.1f%%" .Diff.Summary.CurrentPQCPct}}</dd>
+        <dd class="sub">Delta: {{.PQCPctDelta}} ({{.Diff.Summary.PQCUpgrades}} upgraded, {{.Diff.Summary.PQCRegressions}} regressed)</dd>
+      </div>
+      <div class="kpi">
+        <dt class="label">Observed Improvements</dt>
+        <dd class="value">{{.Diff.Summary.Remediated}}</dd>
+        <dd class="sub">Hybrid intolerance no longer observed on {{.Diff.Summary.IntoleranceResolved}} endpoint(s)</dd>
+      </div>
+      <div class="kpi">
+        <dt class="label">Snapshot Coverage</dt>
+        <dd class="value">{{.Diff.Summary.Matched}} matched</dd>
+        <dd class="sub">{{.Diff.Summary.Unknown}} unknown &middot; {{.Diff.Summary.Added}} added &middot; {{.Diff.Summary.Removed}} removed &middot; {{.Diff.Summary.Unchanged}} unchanged</dd>
+      </div>
+    </dl>
   </section>
 
   <section>
-    <h2>Evidence Integrity (SHA-256)</h2>
+    <h2 id="comparison-heading">Endpoint Comparison</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="comparison-heading">
+      <table>
+        <caption class="sr-only">Endpoint Comparison</caption>
+        <thead>
+          <tr>
+            <th scope="col">Endpoint</th>
+            <th scope="col">Outcome</th>
+            <th scope="col">Before</th>
+            <th scope="col">After</th>
+            <th scope="col">Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Diff.Changes}}
+          <tr>
+            <th scope="row"><code>{{.Address}}</code></th>
+            <td><span class="badge badge-upper {{changeClass .Change}}">{{changeLabel .Change}}</span></td>
+            <td>{{endpointSnapshot .Before}}</td>
+            <td>{{endpointSnapshot .After}}</td>
+            <td>
+              {{.Summary}}
+              {{if .ResolvedFindings}}<div><strong>No longer observed:</strong> <code>{{join .ResolvedFindings ", "}}</code></div>{{end}}
+              {{if .NewFindings}}<div><strong>New:</strong> <code>{{join .NewFindings ", "}}</code></div>{{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="integrity-heading">
+    <h2 id="integrity-heading">Evidence Integrity (SHA-256)</h2>
     <p><strong>Generated:</strong> {{.GeneratedAt}} UTC</p>
     <p><strong>Baseline ({{emptyDash .Diff.BaselineFile}}):</strong> <code>{{emptyDash .Diff.BaselineSHA256}}</code></p>
     <p><strong>Current ({{emptyDash .Diff.CurrentFile}}):</strong> <code>{{emptyDash .Diff.CurrentSHA256}}</code></p>
   </section>
-
-  <footer>
-    Generated by {{.ToolLine}} (<a href="https://postquantumtest.io" style="color:inherit;">postquantumtest.io</a>){{if .AuthorName}} &middot; {{.AuthorName}}{{end}} &middot; Print or save as PDF directly from your browser.
-  </footer>
-</div>
-</body>
-</html>
-`))
+{{end}}`)
 
 // WriteDiffHTML writes a self-contained, print-to-PDF HTML snapshot comparison.
 func WriteDiffHTML(w io.Writer, d *diff.DiffReport) error {
@@ -374,6 +329,21 @@ func WriteDiffHTML(w io.Writer, d *diff.DiffReport) error {
 		PQCPctDelta: pqcDelta(d.Summary),
 	}
 	return diffHTMLTemplate.Execute(w, data)
+}
+
+const artifactWriteBufferSize = 64 * 1024
+
+func writeBuffered(wc io.WriteCloser, fn func(io.Writer) error) (retErr error) {
+	defer func() {
+		if closeErr := wc.Close(); retErr == nil {
+			retErr = closeErr
+		}
+	}()
+	bw := bufio.NewWriterSize(wc, artifactWriteBufferSize)
+	if err := fn(bw); err != nil {
+		return err
+	}
+	return bw.Flush()
 }
 
 // WriteEvidenceBundle writes a before/after snapshot bundle into dir:
@@ -404,8 +374,7 @@ func WriteEvidenceBundle(dir, baselinePath, currentPath string, d *diff.DiffRepo
 		if err != nil {
 			return err
 		}
-		defer f.Close()
-		return fn(f)
+		return writeBuffered(f, fn)
 	}
 	if err := writeArtifact("diff.json", func(w io.Writer) error { return WriteDiffJSON(w, d) }); err != nil {
 		return err

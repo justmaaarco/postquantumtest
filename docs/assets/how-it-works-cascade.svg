@@ -19,10 +19,38 @@
     .pill-blue { fill: #172554; stroke: #60a5fa; }
     .pill-text { font: 700 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
     .wire { stroke: #64748b; stroke-width: 2; fill: none; }
-    .step-glow { animation: stepGlow 3.2s ease-in-out infinite; }
+    .step-glow { animation: stepGlow 2.4s ease-in-out 2 forwards; }
+    .packet {
+      transform-box: fill-box;
+      transform-origin: center;
+      offset-anchor: center;
+      offset-rotate: 0deg;
+    }
+    .packet-green {
+      offset-path: path("M264,183 L302,183 L302,106 L336,106");
+      animation: packetTravel 2.0s ease-in-out 2 both;
+    }
+    .packet-amber {
+      offset-path: path("M264,183 L336,183");
+      animation: packetTravel 2.0s ease-in-out 0.3s 2 both;
+    }
+    .packet-red {
+      offset-path: path("M264,183 L302,183 L302,282 L336,282");
+      animation: packetTravel 2.0s ease-in-out 0.6s 2 both;
+    }
     @keyframes stepGlow {
       0%, 100% { stroke: #60a5fa; }
       50% { stroke: #93c5fd; }
+    }
+    @keyframes packetTravel {
+      0% { offset-distance: 0%; }
+      100% { offset-distance: 90%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .step-glow, .packet {
+        animation: none;
+        offset-path: none;
+      }
     }
   </style>
 
@@ -45,16 +73,10 @@
   <path class="wire" d="M264,183 L336,183"/>
   <path class="wire" d="M264,183 L302,183 L302,282 L336,282"/>
 
-  <!-- Animated pulses along all 3 paths -->
-  <circle r="4.5" fill="#4ade80">
-    <animateMotion dur="2.4s" repeatCount="indefinite" path="M264,183 L302,183 L302,106 L336,106"/>
-  </circle>
-  <circle r="4.5" fill="#fbbf24">
-    <animateMotion dur="2.4s" begin="0.4s" repeatCount="indefinite" path="M264,183 L336,183"/>
-  </circle>
-  <circle r="4.5" fill="#f87171">
-    <animateMotion dur="2.4s" begin="0.8s" repeatCount="indefinite" path="M264,183 L302,183 L302,282 L336,282"/>
-  </circle>
+  <!-- Finite CSS pulses along all 3 paths -->
+  <circle class="packet packet-green" cx="322" cy="106" r="4.5" fill="#4ade80"/>
+  <circle class="packet packet-amber" cx="328" cy="183" r="4.5" fill="#fbbf24"/>
+  <circle class="packet packet-red" cx="320" cy="282" r="4.5" fill="#f87171"/>
 
   <!-- Branch A: Green (pqc_ready) -->
   <rect class="card-green" x="336" y="74" width="596" height="64" rx="12"/>
