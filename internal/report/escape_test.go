@@ -82,7 +82,7 @@ func TestMdCode(t *testing.T) {
 	cases := map[string]string{
 		"pqc.example.com:443":                    "`pqc.example.com:443`",
 		"-":                                      "`-`",
-		"a|b":                                    "`a\\|b`",
+		"a|b":                                    "`a|b`",
 		"line1\nline2\r\nline3\tline4":           "`line1 line2 line3 line4`",
 		"ctrl\x00\x1b[31mred":                    "`ctrl[31mred`",
 		"a`b":                                    "``a`b``",
@@ -269,5 +269,20 @@ func TestWriteHTML_FrameworkSeparator(t *testing.T) {
 	}
 	if !strings.Contains(out, "NIST IR 8547 &middot; ISO 27001") {
 		t.Errorf("expected frameworks joined with a middle dot")
+	}
+}
+
+func TestPipesAreEscapedOnlyInTableCells(t *testing.T) {
+	if got := mdCodeCell("a|b"); got != "`a\\|b`" {
+		t.Errorf("table cell = %q, want the pipe escaped", got)
+	}
+	rep := &scanner.ScanReport{Results: []scanner.EndpointResult{{Address: "a|b.example:443", Grade: "F",
+		Findings: []scanner.Finding{{Code: "X", Title: "t"}}}}}
+	var b strings.Builder
+	if err := WriteMarkdown(&b, rep); err != nil {
+		t.Fatal(err)
+	}
+	if out := b.String(); !strings.Contains(out, "| `a\\|b.example:443` |") || !strings.Contains(out, "### `a|b.example:443` (Grade F)") {
+		t.Errorf("want the pipe escaped in the table and plain in the heading:\n%s", out)
 	}
 }

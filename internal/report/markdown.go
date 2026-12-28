@@ -62,11 +62,11 @@ func WriteMarkdown(w io.Writer, rep *scanner.ScanReport) error {
 			target = r.Input
 		}
 		fmt.Fprintf(w, "| %s | **%s** | %s | %s | %s | %s | %s |\n",
-			mdCode(target),
+			mdCodeCell(target),
 			mdText(r.Grade),
-			mdCode(string(r.Status)),
+			mdCodeCell(string(r.Status)),
 			mdText(emptyDash(r.TLSVersion)),
-			mdCode(emptyDash(r.KeyExchange)),
+			mdCodeCell(emptyDash(r.KeyExchange)),
 			mdText(formatProbeSummary(r)),
 			mdText(formatCertSummary(r.Certificate)),
 		)
@@ -111,8 +111,7 @@ func WriteMarkdown(w io.Writer, rep *scanner.ScanReport) error {
 
 // mdCode renders untrusted text as a CommonMark/GFM-safe inline code span.
 // Newlines and tabs are flattened to spaces, other control characters are
-// stripped, pipes are escaped for GFM tables, and the backtick fence is chosen
-// to be longer than any backtick run in the content (with space padding when
+// stripped, and the backtick fence is chosen to be longer than any backtick run in the content (with space padding when
 // the content begins or ends with a backtick, per CommonMark).
 func mdCode(s string) string {
 	var b strings.Builder
@@ -132,9 +131,6 @@ func mdCode(s string) string {
 			b.WriteByte(' ')
 			prevCR = false
 		case unicode.IsControl(r):
-			prevCR = false
-		case r == '|':
-			b.WriteString(`\|`)
 			prevCR = false
 		default:
 			b.WriteRune(r)
@@ -160,6 +156,12 @@ func mdCode(s string) string {
 		return fence + " " + clean + " " + fence
 	}
 	return fence + clean + fence
+}
+
+// mdCodeCell is mdCode for a GFM table cell, where a pipe must be escaped even
+// inside a code span. Anywhere else the backslash would show.
+func mdCodeCell(s string) string {
+	return strings.ReplaceAll(mdCode(s), "|", `\|`)
 }
 
 // mdInlineEscaper neutralizes Markdown and inline HTML in text that can come
