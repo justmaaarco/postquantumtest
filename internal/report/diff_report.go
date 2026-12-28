@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -147,15 +148,15 @@ func WriteDiffMarkdown(w io.Writer, d *diff.DiffReport) error {
 	fmt.Fprintf(w, "**Generated:** %s UTC  \n", d.GeneratedAt.UTC().Format("2006-01-02 15:04"))
 	fmt.Fprintf(w, "**Baseline Snapshot:** %s UTC", d.BaselineAt.UTC().Format("2006-01-02 15:04"))
 	if d.BaselineVantage != "" {
-		fmt.Fprintf(w, " (vantage: `%s`)", mdText(d.BaselineVantage))
+		fmt.Fprintf(w, " (vantage: %s)", mdCode(d.BaselineVantage))
 	}
 	fmt.Fprint(w, "  \n")
 	fmt.Fprintf(w, "**Current Snapshot:** %s UTC", d.CurrentAt.UTC().Format("2006-01-02 15:04"))
 	if d.CurrentVantage != "" {
-		fmt.Fprintf(w, " (vantage: `%s`)", mdText(d.CurrentVantage))
+		fmt.Fprintf(w, " (vantage: %s)", mdCode(d.CurrentVantage))
 	}
 	fmt.Fprint(w, "  \n")
-	fmt.Fprintf(w, "**Scanner:** %s %s ([postquantumtest.io](https://postquantumtest.io))\n\n", d.ToolName, d.ToolVersion)
+	fmt.Fprintf(w, "**Scanner:** %s %s ([postquantumtest.io](https://postquantumtest.io))\n\n", mdText(d.ToolName), mdText(d.ToolVersion))
 
 	s := d.Summary
 	fmt.Fprintf(w, "## Comparison Summary\n\n%s\n\n", mdText(d.ComparisonNote))
@@ -173,15 +174,15 @@ func WriteDiffMarkdown(w io.Writer, d *diff.DiffReport) error {
 	for _, ch := range d.Changes {
 		beforeStr := "—"
 		if ch.Before != nil {
-			beforeStr = fmt.Sprintf("`%s` / `%s` (**%s**)", ch.Before.Status, emptyDash(ch.Before.KeyExchange), ch.Before.Grade)
+			beforeStr = fmt.Sprintf("%s / %s (**%s**)", mdCodeCell(string(ch.Before.Status)), mdCodeCell(emptyDash(ch.Before.KeyExchange)), mdText(ch.Before.Grade))
 		}
 		afterStr := "—"
 		if ch.After != nil {
-			afterStr = fmt.Sprintf("`%s` / `%s` (**%s**)", ch.After.Status, emptyDash(ch.After.KeyExchange), ch.After.Grade)
+			afterStr = fmt.Sprintf("%s / %s (**%s**)", mdCodeCell(string(ch.After.Status)), mdCodeCell(emptyDash(ch.After.KeyExchange)), mdText(ch.After.Grade))
 		}
-		fmt.Fprintf(w, "| `%s` | **%s** | %s | %s | %s |\n",
-			mdEscape(ch.Address),
-			changeLabel(ch.Change),
+		fmt.Fprintf(w, "| %s | **%s** | %s | %s | %s |\n",
+			mdCodeCell(ch.Address),
+			mdText(changeLabel(ch.Change)),
 			beforeStr,
 			afterStr,
 			mdText(ch.Summary),
@@ -191,10 +192,10 @@ func WriteDiffMarkdown(w io.Writer, d *diff.DiffReport) error {
 
 	fmt.Fprintf(w, "## Cryptographic Snapshot Integrity (SHA-256)\n\n")
 	if d.BaselineFile != "" || d.BaselineSHA256 != "" {
-		fmt.Fprintf(w, "- **Baseline (`%s`):** `%s`\n", mdText(d.BaselineFile), emptyDash(d.BaselineSHA256))
+		fmt.Fprintf(w, "- **Baseline (%s):** %s\n", mdCode(d.BaselineFile), mdCode(emptyDash(d.BaselineSHA256)))
 	}
 	if d.CurrentFile != "" || d.CurrentSHA256 != "" {
-		fmt.Fprintf(w, "- **Current (`%s`):** `%s`\n", mdText(d.CurrentFile), emptyDash(d.CurrentSHA256))
+		fmt.Fprintf(w, "- **Current (%s):** %s\n", mdCode(d.CurrentFile), mdCode(emptyDash(d.CurrentSHA256)))
 	}
 	fmt.Fprintln(w)
 	return nil
@@ -330,6 +331,21 @@ func WriteDiffHTML(w io.Writer, d *diff.DiffReport) error {
 	return diffHTMLTemplate.Execute(w, data)
 }
 
+const artifactWriteBufferSize = 64 * 1024
+
+func writeBuffered(wc io.WriteCloser, fn func(io.Writer) error) (retErr error) {
+	defer func() {
+		if closeErr := wc.Close(); retErr == nil {
+			retErr = closeErr
+		}
+	}()
+	bw := bufio.NewWriterSize(wc, artifactWriteBufferSize)
+	if err := fn(bw); err != nil {
+		return err
+	}
+	return bw.Flush()
+}
+
 // WriteEvidenceBundle writes a before/after snapshot bundle into dir:
 // baseline.json, current.json (verbatim copies), diff.json, diff.md, diff.html, and SHA256SUMS.txt.
 func WriteEvidenceBundle(dir, baselinePath, currentPath string, d *diff.DiffReport) error {
@@ -358,8 +374,7 @@ func WriteEvidenceBundle(dir, baselinePath, currentPath string, d *diff.DiffRepo
 		if err != nil {
 			return err
 		}
-		defer f.Close()
-		return fn(f)
+		return writeBuffered(f, fn)
 	}
 	if err := writeArtifact("diff.json", func(w io.Writer) error { return WriteDiffJSON(w, d) }); err != nil {
 		return err

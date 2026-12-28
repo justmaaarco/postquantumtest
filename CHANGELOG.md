@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Escape all untrusted report fields in Markdown (`WriteMarkdown`) and diff Markdown (`WriteDiffMarkdown`) outputs using `mdText` and CommonMark/GFM-safe backtick fencing (`mdCode`) so values containing backticks, pipes, newlines, or HTML cannot break out of inline code spans, table cells, or headings.
+
 ### Changed
 
 - Executive and diff HTML reports now share one accessible base shell with a skip link, `<main>` landmark, semantic KPI summary description lists, `<h3>` finding headings, table captions with `scope="col"` / `scope="row"` headers, and keyboard-focusable horizontal scroll wrappers for 320px viewport reflow.
