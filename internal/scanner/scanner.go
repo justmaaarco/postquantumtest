@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -16,12 +17,23 @@ import (
 	"time"
 )
 
-// Options configures scanner concurrency, timeouts, and trust roots.
+const (
+	// DefaultRetries is the default number of retry attempts per probe for CLI scans.
+	DefaultRetries = 3
+	// DefaultRetryDelay is the default base delay for exponential backoff between probe retries.
+	DefaultRetryDelay = 250 * time.Millisecond
+	// maxRetryBackoff caps exponential backoff delay to prevent overflow on high retry counts.
+	maxRetryBackoff = 30 * time.Second
+)
+
+// Options configures scanner concurrency, timeouts, retries, and trust roots.
 type Options struct {
 	Concurrency     int
 	Timeout         time.Duration
 	DefaultPort     string
 	FollowRedirects bool
+	Retries         int            // number of retries after the initial attempt (0 disables retries)
+	RetryDelay      time.Duration  // base delay for exponential backoff (defaults to 250ms when <= 0)
 	RootCAs         *x509.CertPool // nil uses system roots
 	Now             func() time.Time
 }
@@ -41,6 +53,12 @@ func New(opts Options) *Scanner {
 	}
 	if opts.DefaultPort == "" {
 		opts.DefaultPort = "443"
+	}
+	if opts.Retries < 0 {
+		opts.Retries = 0
+	}
+	if opts.RetryDelay <= 0 {
+		opts.RetryDelay = DefaultRetryDelay
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -73,6 +91,12 @@ func NormalizeTarget(raw, defaultPort string) (host, port, address string, err e
 			port = defaultPort
 		}
 		return host, port, net.JoinHostPort(host, port), nil
+	}
+
+	if _, _, isCIDR, cidrErr := ParseCIDRTarget(trimmed); cidrErr != nil {
+		return "", "", "", cidrErr
+	} else if isCIDR {
+		return "", "", "", fmt.Errorf("unexpanded CIDR target %q: expand CIDR ranges before scanning", raw)
 	}
 
 	// Strip trailing path if user passed "example.com/login" without scheme
@@ -174,22 +198,7 @@ func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult 
 	res.Port = port
 	res.Address = addr
 
-	// Step 1: Record TCP and DNS failures separately from TLS failures.
-	tcpConn, tcpMS, err := s.dialTCP(ctx, addr)
-	if err != nil {
-		res.PQCProbe = ProbeDetail{
-			Succeeded:   false,
-			LatencyMS:   tcpMS,
-			FailureKind: FailureTCPUnreachable,
-			Error:       err.Error(),
-		}
-		res.Error = fmt.Sprintf("tcp connect failed: %v", err)
-		evaluateResult(&res)
-		return res
-	}
-	res.TCPConnectMS = tcpMS
-
-	// Step 2: Probe 1 — Mixed Go offer
+	// Step 1 & 2: Probe 1 — Mixed Go offer (with TCP dial and transient retry support).
 	browserCfg := &tls.Config{
 		ServerName:         host,
 		MinVersion:         tls.VersionTLS12,
@@ -198,7 +207,14 @@ func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult 
 		NextProtos:         []string{"h2", "http/1.1"},
 	}
 
-	browserState, browserDetail := s.runTLSHandshake(ctx, tcpConn, browserCfg)
+	browserState, browserDetail, tcpMS, reachedTLS := s.runTLSProbe(ctx, addr, browserCfg)
+	if !reachedTLS && browserDetail.FailureKind == FailureTCPUnreachable {
+		res.PQCProbe = browserDetail
+		res.Error = fmt.Sprintf("tcp connect failed: %s", browserDetail.Error)
+		evaluateResult(&res)
+		return res
+	}
+	res.TCPConnectMS = tcpMS
 	res.BrowserProbe = &browserDetail
 
 	if browserDetail.Succeeded {
@@ -216,21 +232,10 @@ func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult 
 		if browserState.Version == tls.VersionTLS13 {
 			// Case 1b: TLS 1.3 server chose a classical group. Run Probe 2 (strict PQ-only)
 			// to tell "supported but not preferred" (pqc_forced) from "not supported".
-			pqcTCP, _, pqcDialErr := s.dialTCP(ctx, addr)
-			if pqcDialErr != nil {
-				res.PQCProbe = ProbeDetail{
-					Succeeded:   false,
-					FailureKind: FailureTCPUnreachable,
-					Error:       pqcDialErr.Error(),
-				}
-				evaluateResult(&res)
-				return res
-			}
-
 			pqcCfg := browserCfg.Clone()
 			pqcCfg.MinVersion = tls.VersionTLS13
 			pqcCfg.CurvePreferences = PQCCurves()
-			pqcState, pqcDetail := s.runTLSHandshake(ctx, pqcTCP, pqcCfg)
+			pqcState, pqcDetail, _, _ := s.runTLSProbe(ctx, addr, pqcCfg)
 			res.PQCProbe = pqcDetail
 			if pqcDetail.Succeeded && IsPQCCurve(pqcState.CurveID) {
 				res.PQCSupportedWhenForced = true
@@ -252,19 +257,13 @@ func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult 
 	// Probe 1 failed: record failure telemetry on PQCProbe and try Probe 3 (small classical ClientHello).
 	res.PQCProbe = browserDetail
 
-	// Step 3: Probe 3 — small classical-only TLS fallback
-	fallbackTCP, _, err := s.dialTCP(ctx, addr)
-	if err != nil {
-		res.ClassicalProbe = &ProbeDetail{
-			Succeeded:   false,
-			FailureKind: FailureTCPUnreachable,
-			Error:       err.Error(),
-		}
-		res.Error = fmt.Sprintf("pqc probe failed (%s) and fallback tcp connect failed: %v", browserDetail.FailureKind, err)
+	if ctx.Err() != nil {
+		res.Error = fmt.Sprintf("pqc probe failed (%s: %s)", browserDetail.FailureKind, browserDetail.Error)
 		evaluateResult(&res)
 		return res
 	}
 
+	// Step 3: Probe 3 — small classical-only TLS fallback
 	classicalCfg := &tls.Config{
 		ServerName: host,
 		MinVersion: tls.VersionTLS10,
@@ -281,8 +280,14 @@ func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult 
 		NextProtos:         []string{"h2", "http/1.1"},
 	}
 
-	classicalState, classicalDetail := s.runTLSHandshake(ctx, fallbackTCP, classicalCfg)
+	classicalState, classicalDetail, _, classicalReachedTLS := s.runTLSProbe(ctx, addr, classicalCfg)
 	res.ClassicalProbe = &classicalDetail
+
+	if !classicalReachedTLS && classicalDetail.FailureKind == FailureTCPUnreachable {
+		res.Error = fmt.Sprintf("pqc probe failed (%s) and fallback tcp connect failed: %s", browserDetail.FailureKind, classicalDetail.Error)
+		evaluateResult(&res)
+		return res
+	}
 
 	if classicalDetail.Succeeded {
 		applyConnectionState(&res, classicalState, host, s.opts.RootCAs, now)
@@ -298,6 +303,99 @@ func (s *Scanner) ScanOne(ctx context.Context, rawTarget string) EndpointResult 
 
 	evaluateResult(&res)
 	return res
+}
+
+func (s *Scanner) runTLSProbe(ctx context.Context, addr string, cfg *tls.Config) (tls.ConnectionState, ProbeDetail, int64, bool) {
+	maxAttempts := 1 + s.opts.Retries
+	var (
+		lastDetail ProbeDetail
+		lastTCPMS  int64
+		reachedTLS bool
+	)
+
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		conn, tcpMS, dialErr := s.dialTCP(ctx, addr)
+		if dialErr != nil {
+			lastTCPMS = tcpMS
+			lastDetail = ProbeDetail{
+				Succeeded:   false,
+				LatencyMS:   tcpMS,
+				FailureKind: FailureTCPUnreachable,
+				Error:       dialErr.Error(),
+				Attempts:    attempt,
+			}
+			if attempt >= maxAttempts || ctx.Err() != nil {
+				return tls.ConnectionState{}, lastDetail, lastTCPMS, reachedTLS
+			}
+			if err := sleepWithContext(ctx, retryBackoff(s.opts.RetryDelay, attempt)); err != nil {
+				return tls.ConnectionState{}, lastDetail, lastTCPMS, reachedTLS
+			}
+			continue
+		}
+
+		reachedTLS = true
+		lastTCPMS = tcpMS
+		st, detail := s.runTLSHandshake(ctx, conn, cfg)
+		detail.Attempts = attempt
+		lastDetail = detail
+
+		if detail.Succeeded {
+			return st, detail, lastTCPMS, true
+		}
+		if attempt >= maxAttempts || ctx.Err() != nil || !isRetryableFailure(detail.FailureKind) {
+			return tls.ConnectionState{}, lastDetail, lastTCPMS, true
+		}
+		if err := sleepWithContext(ctx, retryBackoff(s.opts.RetryDelay, attempt)); err != nil {
+			return tls.ConnectionState{}, lastDetail, lastTCPMS, true
+		}
+	}
+
+	return tls.ConnectionState{}, lastDetail, lastTCPMS, reachedTLS
+}
+
+func isRetryableFailure(kind ProbeFailureKind) bool {
+	switch kind {
+	case FailureTCPUnreachable, FailureMiddleboxTimeout, FailureMiddleboxReset:
+		return true
+	default:
+		return false
+	}
+}
+
+func retryBackoff(base time.Duration, attempt int) time.Duration {
+	if base <= 0 {
+		base = DefaultRetryDelay
+	}
+	delay := base
+	for i := 1; i < attempt; i++ {
+		if delay >= maxRetryBackoff/2 {
+			delay = maxRetryBackoff
+			break
+		}
+		delay *= 2
+	}
+	if delay > maxRetryBackoff {
+		delay = maxRetryBackoff
+	}
+	half := delay / 2
+	if half <= 0 {
+		return delay
+	}
+	return half + time.Duration(rand.Int64N(int64(half)+1))
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (s *Scanner) dialTCP(ctx context.Context, addr string) (net.Conn, int64, error) {

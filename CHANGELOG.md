@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Bounded IPv4 and IPv6 CIDR target expansion during target loading (positional arguments, `-f` file, and stdin), including optional port suffixes (`192.0.2.0/24:8443`, `[2001:db8::/126]:8443`), automatic exclusion of IPv4 network/broadcast addresses for `/30` and wider prefixes, and a `--max-cidr-hosts` safety cap (default `65536`). `NormalizeTarget` now returns a descriptive error on unexpanded CIDR inputs instead of silently truncating `/prefix`.
+- Per-probe transient retries with exponential backoff and jitter (`--retry`, default `3`, `0` to disable; `--retry-delay`, default `250ms`) for `FailureTCPUnreachable`, `FailureMiddleboxTimeout`, and `FailureMiddleboxReset`, while skipping retries on deterministic errors such as `FailureCleanTLSAlert` and aborting backoff immediately on context cancellation. `ProbeDetail` now records an optional `attempts` count (`omitempty`) while keeping JSON schema `1.1.0` compatibility.
+
 ### Fixed
 
 - Escape all untrusted report fields in Markdown (`WriteMarkdown`) and diff Markdown (`WriteDiffMarkdown`) outputs using `mdText` and CommonMark/GFM-safe backtick fencing (`mdCode`) so values containing backticks, pipes, newlines, or HTML cannot break out of inline code spans, table cells, or headings.
