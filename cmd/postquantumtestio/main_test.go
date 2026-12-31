@@ -2,14 +2,24 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -324,6 +334,171 @@ func TestWriteBuffered(t *testing.T) {
 		}
 		if !wc.closed {
 			t.Fatal("expected underlying writer to be closed")
+		}
+	})
+}
+
+func TestCollectTargetsCIDR(t *testing.T) {
+	t.Run("positional CIDR /30", func(t *testing.T) {
+		got, err := collectTargetsWithStdin("", []string{"192.0.2.0/30"}, scanner.DefaultMaxCIDRHosts, strings.NewReader(""))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := []string{"192.0.2.1", "192.0.2.2"}
+		if !slices.Equal(got, want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	})
+
+	t.Run("file with CIDR and port", func(t *testing.T) {
+		dir := t.TempDir()
+		f := filepath.Join(dir, "targets.txt")
+		content := "# comment\n\n192.0.2.0/30\n192.0.2.0/24:8443\n[2001:db8::/126]:8443\n"
+		if err := os.WriteFile(f, []byte(content), 0o600); err != nil {
+			t.Fatalf("write targets file: %v", err)
+		}
+		got, err := collectTargetsWithStdin(f, nil, scanner.DefaultMaxCIDRHosts, strings.NewReader(""))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(got) != 2+254+4 {
+			t.Fatalf("len = %d, want %d", len(got), 2+254+4)
+		}
+		if got[0] != "192.0.2.1" || got[1] != "192.0.2.2" {
+			t.Errorf("unexpected /30 expansion: %v", got[:2])
+		}
+		if got[2] != "192.0.2.1:8443" || got[255] != "192.0.2.254:8443" {
+			t.Errorf("unexpected /24:8443 bounds: %q .. %q", got[2], got[255])
+		}
+		if got[256] != "[2001:db8::]:8443" || got[259] != "[2001:db8::3]:8443" {
+			t.Errorf("unexpected IPv6 bounds: %q .. %q", got[256], got[259])
+		}
+	})
+
+	t.Run("stdin CIDR with deduplication", func(t *testing.T) {
+		stdin := strings.NewReader("192.0.2.1\n192.0.2.0/30\n")
+		got, err := collectTargetsWithStdin("-", []string{"192.0.2.2"}, scanner.DefaultMaxCIDRHosts, stdin)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := []string{"192.0.2.1", "192.0.2.2"}
+		if !slices.Equal(got, want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	})
+
+	t.Run("cumulative max-cidr-hosts limit", func(t *testing.T) {
+		_, err := collectTargetsWithStdin("", []string{"192.0.2.0/30", "192.0.2.4/30"}, 3, strings.NewReader(""))
+		if err == nil {
+			t.Fatal("expected error when cumulative CIDR hosts exceed limit")
+		}
+		if !strings.Contains(err.Error(), "--max-cidr-hosts") {
+			t.Errorf("error %q should mention --max-cidr-hosts", err.Error())
+		}
+	})
+}
+
+func TestRunScanCIDRLimitExitsBeforeNetwork(t *testing.T) {
+	code := runScan([]string{"--quiet", "--max-cidr-hosts", "10", "192.0.2.0/24"})
+	if code != 1 {
+		t.Fatalf("runScan exit code = %d, want 1", code)
+	}
+}
+
+func TestRunScanFlakyServerWithCIDRAndRetryFlags(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	now := time.Now().UTC()
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "127.0.0.1"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	if err != nil {
+		t.Fatalf("create cert: %v", err)
+	}
+	tlsCfg := &tls.Config{
+		Certificates:     []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}},
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+	}
+
+	startFlaky := func(t *testing.T) (string, func()) {
+		t.Helper()
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		var count atomic.Int32
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				n := count.Add(1)
+				go func(conn net.Conn, seq int32) {
+					defer conn.Close()
+					if seq <= 2 {
+						return
+					}
+					_ = tls.Server(conn, tlsCfg).Handshake()
+				}(c, n)
+			}
+		}()
+		_, port, _ := net.SplitHostPort(ln.Addr().String())
+		return port, func() { _ = ln.Close() }
+	}
+
+	dir := t.TempDir()
+
+	t.Run("retry 3 succeeds via CIDR target", func(t *testing.T) {
+		port, stop := startFlaky(t)
+		defer stop()
+		outPath := filepath.Join(dir, "retry3.json")
+		code := runScan([]string{"--quiet", "--retry", "3", "--retry-delay", "5ms", "--format", "json", "-o", outPath, "127.0.0.1/32:" + port})
+		if code != 0 {
+			t.Fatalf("runScan exit code = %d, want 0", code)
+		}
+		raw, err := os.ReadFile(outPath)
+		if err != nil {
+			t.Fatalf("read json report: %v", err)
+		}
+		var rep scanner.ScanReport
+		if err := json.Unmarshal(raw, &rep); err != nil {
+			t.Fatalf("unmarshal report: %v", err)
+		}
+		if len(rep.Results) != 1 || !rep.Results[0].PQCReady || rep.Results[0].PQCProbe.Attempts != 3 {
+			t.Fatalf("unexpected result: %+v", rep.Results)
+		}
+	})
+
+	t.Run("no retries by default fails against flaky server", func(t *testing.T) {
+		port, stop := startFlaky(t)
+		defer stop()
+		outPath := filepath.Join(dir, "retry0.json")
+		code := runScan([]string{"--quiet", "--format", "json", "-o", outPath, "127.0.0.1/32:" + port})
+		if code != 0 {
+			t.Fatalf("runScan exit code = %d, want 0", code)
+		}
+		raw, err := os.ReadFile(outPath)
+		if err != nil {
+			t.Fatalf("read json report: %v", err)
+		}
+		var rep scanner.ScanReport
+		if err := json.Unmarshal(raw, &rep); err != nil {
+			t.Fatalf("unmarshal report: %v", err)
+		}
+		if len(rep.Results) != 1 || rep.Results[0].PQCReady || rep.Results[0].Status != scanner.StatusUnreachable {
+			t.Fatalf("expected unreachable without retries, got %+v", rep.Results)
 		}
 	})
 }

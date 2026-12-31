@@ -56,4 +56,6 @@ gh attestation verify "$FILE" --repo justmaaarco/postquantumtest
 
 The scanner’s default mode uses TLS handshakes. On port 443, `-L` adds an HTTPS `HEAD` request and may retry with `GET` or follow redirects. The parent-domain check does not establish ownership or constrain all destinations to the original scheme and port. Leave discovery disabled unless every request and destination is in scope.
 
+An address range contacts every address in it, including ones you may not know are in use. Your authorization must cover the whole range. `--max-cidr-hosts` stops a scan that would expand to more than 1024 addresses unless you raise it.
+
 The OpenSSL helpers also make live connections using addresses from input reports. Never supply untrusted or archived reports to these helpers. For offline work, use [archive checks](benchmarks/us/README.md) and [report comparisons](METHODOLOGY.md#offline-report-comparison). Keep identifying records and generated bundles private unless the owner authorizes disclosure.
