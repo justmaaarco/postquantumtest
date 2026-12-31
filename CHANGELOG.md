@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `scan` accepts IPv4 and IPv6 address ranges as arguments, in a `-f` file and on stdin, with an optional port: `192.0.2.0/24`, `192.0.2.0/24:8443`, `[2001:db8::/126]:8443`. The network and broadcast addresses of an IPv4 range are skipped. `--max-cidr-hosts` limits how many addresses one scan may expand to (default `1024`). Previously the `/24` was silently dropped and only one address was tested.
+- `--retry` makes up to that many extra attempts per probe after a timeout, a reset or early close during the handshake, or a failed TCP connection, waiting `--retry-delay` (default `250ms`) and doubling the wait each time. It is off by default, so results stay comparable with earlier scans. A clean TLS alert or an unknown host name is never retried. JSON reports gain an optional `attempts` count per probe.
+
 ### Fixed
 
 - Escape all untrusted report fields in Markdown (`WriteMarkdown`) and diff Markdown (`WriteDiffMarkdown`) outputs using `mdText` and CommonMark/GFM-safe backtick fencing (`mdCode`) so values containing backticks, pipes, newlines, or HTML cannot break out of inline code spans, table cells, or headings.

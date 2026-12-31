@@ -18,6 +18,8 @@ The scanner records TCP connectivity separately from TLS negotiation. It uses a 
 2. **Hybrid-only follow-up.** After a classical TLS 1.3 result, the client retries with the three hybrid groups and TLS 1.3. Inspect `pqc_probe` to distinguish a successful hybrid negotiation from an unsuccessful follow-up.
 3. **Classical fallback.** If the mixed handshake fails after TCP connected, the client may try a classical profile with a lower TLS minimum and different cipher options. Multiple settings change, so this comparison cannot isolate packet size, a device or a server setting as the cause.
 
+Each probe makes one attempt by default. `--retry` allows extra attempts after a timeout, a reset or early close during the handshake, or a failed TCP connection. Other handshake errors are not retried. `attempts` in the JSON report records how many were made. A probe that succeeds on a retry hides the earlier failure, so a server that sometimes drops the mixed offer can appear as `pqc_ready` instead of `intolerant`. Use the same `--retry` value for scans you intend to compare.
+
 | Status | Observation |
 |---|---|
 | `pqc_ready` | The initial mixed offer negotiated a hybrid group. |

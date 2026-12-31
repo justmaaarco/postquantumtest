@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -114,6 +115,9 @@ Scan Flags:
   -f, --file <path>         Read targets from file (one per line; use "-" for stdin)
   -c, --concurrency <n>     Concurrent workers (default 20)
   -t, --timeout <duration>  Per-probe TCP/TLS timeout (default 8s)
+  --retry <n>               Extra attempts per probe after a timeout, a reset or a failed connection (default 0)
+  --retry-delay <duration>  Wait before the first retry; doubles each time (default 250ms)
+  --max-cidr-hosts <n>      Most addresses a scan may expand from CIDR ranges (default 1024)
   -p, --port <port>         Default port when omitted (default 443)
   -L, --follow-redirects    Request redirects via HTTP(S). Authorize all destinations first
   --format <fmt>            Primary output: table, json, cbom, markdown, html (default table)
@@ -152,6 +156,9 @@ func runScan(args []string) int {
 		filePath        string
 		concurrency     int
 		timeout         time.Duration
+		retries         int
+		retryDelay      time.Duration
+		maxCIDRHosts    int
 		defaultPort     string
 		followRedirects bool
 		format          string
@@ -174,6 +181,9 @@ func runScan(args []string) int {
 	fs.IntVar(&concurrency, "concurrency", 20, "Concurrent workers")
 	fs.DurationVar(&timeout, "t", 8*time.Second, "Per-probe TCP/TLS timeout")
 	fs.DurationVar(&timeout, "timeout", 8*time.Second, "Per-probe TCP/TLS timeout")
+	fs.IntVar(&retries, "retry", scanner.DefaultRetries, "Extra attempts per probe after a timeout, a reset or a failed connection")
+	fs.DurationVar(&retryDelay, "retry-delay", scanner.DefaultRetryDelay, "Wait before the first retry; doubles each time")
+	fs.IntVar(&maxCIDRHosts, "max-cidr-hosts", scanner.DefaultMaxCIDRHosts, "Most addresses a scan may expand from CIDR ranges")
 	fs.StringVar(&defaultPort, "p", "443", "Default TLS port")
 	fs.StringVar(&defaultPort, "port", "443", "Default TLS port")
 	fs.BoolVar(&followRedirects, "L", false, "Request redirects via HTTP(S). Authorize all destinations first")
@@ -196,8 +206,20 @@ func runScan(args []string) int {
 	if err != nil {
 		return 2
 	}
+	if retries < 0 {
+		fmt.Fprintf(os.Stderr, "error: --retry must be >= 0 (got %d)\n", retries)
+		return 2
+	}
+	if retryDelay < 0 {
+		fmt.Fprintf(os.Stderr, "error: --retry-delay must be >= 0 (got %s)\n", retryDelay)
+		return 2
+	}
+	if maxCIDRHosts < 1 {
+		fmt.Fprintf(os.Stderr, "error: --max-cidr-hosts must be >= 1 (got %d)\n", maxCIDRHosts)
+		return 2
+	}
 
-	targets, err := collectTargets(filePath, rest)
+	targets, err := collectTargets(filePath, rest, maxCIDRHosts)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error loading targets: %v\n", err)
 		return 1
@@ -215,6 +237,8 @@ func runScan(args []string) int {
 		Timeout:         timeout,
 		DefaultPort:     defaultPort,
 		FollowRedirects: followRedirects,
+		Retries:         retries,
+		RetryDelay:      retryDelay,
 	})
 
 	started := time.Now().UTC()
@@ -283,14 +307,19 @@ func runScan(args []string) int {
 	return 0
 }
 
-func collectTargets(filePath string, positional []string) ([]string, error) {
+func collectTargets(filePath string, positional []string, maxCIDRHosts int) ([]string, error) {
+	return collectTargetsWithStdin(filePath, positional, maxCIDRHosts, os.Stdin)
+}
+
+func collectTargetsWithStdin(filePath string, positional []string, maxCIDRHosts int, stdin io.Reader) ([]string, error) {
+	if maxCIDRHosts < 1 {
+		return nil, fmt.Errorf("--max-cidr-hosts must be at least 1 (got %d)", maxCIDRHosts)
+	}
 	seen := make(map[string]struct{})
 	var targets []string
-	add := func(raw string) {
-		t := strings.TrimSpace(raw)
-		if t == "" || strings.HasPrefix(t, "#") {
-			return
-		}
+	expandedCIDRHosts := 0
+
+	addOne := func(t string) {
 		if _, exists := seen[t]; exists {
 			return
 		}
@@ -298,10 +327,48 @@ func collectTargets(filePath string, positional []string) ([]string, error) {
 		targets = append(targets, t)
 	}
 
+	add := func(raw string) error {
+		t := strings.TrimSpace(raw)
+		if t == "" || strings.HasPrefix(t, "#") {
+			return nil
+		}
+
+		prefix, port, isCIDR, err := scanner.ParseCIDRTarget(t)
+		if err != nil {
+			return err
+		}
+		if !isCIDR {
+			addOne(t)
+			return nil
+		}
+
+		count := scanner.CIDRHostCount(prefix)
+		remaining := maxCIDRHosts - expandedCIDRHosts
+		if count.Cmp(big.NewInt(int64(remaining))) > 0 {
+			if expandedCIDRHosts == 0 {
+				return fmt.Errorf("CIDR prefix %q expands to %s hosts, exceeding --max-cidr-hosts limit (%d)",
+					prefix.String(), count.String(), maxCIDRHosts)
+			}
+			total := new(big.Int).Add(count, big.NewInt(int64(expandedCIDRHosts)))
+			return fmt.Errorf("CIDR prefix %q expands to %s hosts (total expanded %s), exceeding --max-cidr-hosts limit (%d)",
+				prefix.String(), count.String(), total.String(), maxCIDRHosts)
+		}
+
+		hosts, err := scanner.ExpandCIDRPrefix(prefix, port, remaining)
+		if err != nil {
+			return err
+		}
+		expandedCIDRHosts += len(hosts)
+		for _, h := range hosts {
+			addOne(h)
+		}
+		return nil
+	}
+
 	if filePath != "" {
 		var r io.Reader
 		if filePath == "-" {
-			r = os.Stdin
+			r = stdin
 		} else {
 			f, err := os.Open(filePath) // #nosec G304 -- the user chooses which target list to read
 			if err != nil {
@@ -312,7 +379,9 @@ func collectTargets(filePath string, positional []string) ([]string, error) {
 		}
 		sc := bufio.NewScanner(r)
 		for sc.Scan() {
-			add(sc.Text())
+			if err := add(sc.Text()); err != nil {
+				return nil, err
+			}
 		}
 		if err := sc.Err(); err != nil {
 			return nil, err
@@ -320,7 +389,9 @@ func collectTargets(filePath string, positional []string) ([]string, error) {
 	}
 
 	for _, arg := range positional {
-		add(arg)
+		if err := add(arg); err != nil {
+			return nil, err
+		}
 	}
 
 	return targets, nil

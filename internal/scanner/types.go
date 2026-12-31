@@ -78,6 +78,7 @@ type ProbeDetail struct {
 	LatencyMS   int64            `json:"latency_ms"`
 	FailureKind ProbeFailureKind `json:"failure_kind,omitempty"`
 	Error       string           `json:"error,omitempty"`
+	Attempts    int              `json:"attempts,omitempty"`
 }
 
 // EndpointResult holds the complete assessment for one target endpoint.

@@ -144,6 +144,9 @@ Flags:
   -t, --timeout <duration>  Per-probe TCP/TLS timeout (default 8s)
   -p, --port <port>         Default port when omitted (default 443)
   -L, --follow-redirects    Discover a landing host using HTTP requests on port 443
+  --retry <n>               Extra attempts per probe after a timeout, a reset or a failed connection (default 0)
+  --retry-delay <duration>  Wait before the first retry; doubles each time (default 250ms)
+  --max-cidr-hosts <n>      Most addresses a scan may expand from CIDR ranges (default 1024)
   --format <fmt>            Primary output: table, json, cbom, markdown, html (default table)
   -o, --output <path>       Write primary output to file instead of stdout
   --json-out <path>         Also write full JSON report to path
